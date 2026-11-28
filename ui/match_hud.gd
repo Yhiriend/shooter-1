@@ -73,6 +73,19 @@ func _on_player_damaged(amount: float, _to_shield: float, _source: Pawtner) -> v
 
 
 ## Viñeta roja: bandas concéntricas en el borde que se desvanecen hacia el centro.
+## Barra de habilidades de PC, abajo al centro (mismo dibujo que los botones táctiles).
+func _draw_ability_bar(kit: AbilityKit, screen: Vector2) -> void:
+	var r := 30.0
+	var gap := 22.0
+	var total := AbilityKit.SLOTS.size() * r * 2.0 + (AbilityKit.SLOTS.size() - 1) * gap
+	var x := screen.x * 0.5 - total * 0.5 + r
+	for slot in AbilityKit.SLOTS:
+		var state := PlayerController.ability_slot_state(kit, slot)
+		state["time"] = Time.get_ticks_msec() / 1000.0
+		AbilityIcons.draw_slot(self, Vector2(x, screen.y - r - 28.0), r, state)
+		x += r * 2.0 + gap
+
+
 func _draw_hurt(screen: Vector2) -> void:
 	var a := HURT_FLASH_ALPHA * _hurt_strength * (_hurt_time / HURT_FLASH_TIME)
 	const BANDS := 6
@@ -156,17 +169,10 @@ func _draw() -> void:
 	_text_right(ammo, Vector2(w - 24, 76), 28)
 	_text_right("%d croquetas" % m.economy.credits(m.player), Vector2(w - 24, 108), 24, COLOR_SEED)
 
-	# Habilidades (en móvil ya las muestran los botones).
-	if not DisplayServer.is_touchscreen_available() and m.player.kit.character:
-		var kit := m.player.kit
-		var parts := PackedStringArray()
-		for slot in AbilityKit.SLOTS:
-			var ab := kit.ability(slot)
-			if slot == "X":
-				parts.append("X %s %d/%d" % [ab.display_name, kit.ult_points, kit.ult_cost()])
-			else:
-				parts.append("%s %s x%d" % [slot, ab.display_name, kit.charges.get(slot, 0)])
-		_text_centered("   ".join(parts), Vector2(w * 0.5, screen.y - 24), 20)
+	# Habilidades (en móvil ya las muestran los botones táctiles): barra con iconos y teclas.
+	var touch := get_tree().root.find_child("TouchControls", true, false) as TouchControls
+	if (touch == null or not touch.is_touch_mode()) and m.player.kit.character and m.player.is_alive:
+		_draw_ability_bar(m.player.kit, screen)
 
 	if _hurt_time > 0.0:
 		_draw_hurt(screen)

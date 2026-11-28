@@ -61,6 +61,9 @@ func _physics_process(_delta: float) -> void:
 var aiming_slot := ""
 var aiming_target := Vector3.ZERO
 
+## Icono del botón de interacción según la acción disponible.
+const INTERACT_SYMBOLS := {"Sembrar": "plant", "Arrancar": "uproot", "Rescatar": "rescue"}
+
 ## Por debajo de este arrastre se considera un toque corto: lanza hacia donde miras.
 const QUICK_CAST_DRAG := 0.18
 ## Toque corto en habilidades de área: cae a esta fracción del alcance.
@@ -135,11 +138,20 @@ func _update_ability_button(button: TouchButton, slot: String) -> void:
 	button.visible = a != null and _touch.move_stick.visible
 	if a == null:
 		return
-	if slot == "X":
-		button.set_state("X", "%d/%d" % [kit.ult_points, kit.ult_cost()], not kit.can_cast(slot),
-			float(kit.ult_points) / maxf(kit.ult_cost(), 1))
-	else:
-		button.set_state(slot, "x%d" % kit.charges.get(slot, 0), not kit.can_cast(slot))
+	button.set_ability(ability_slot_state(kit, slot))
+
+
+## Estado de una ranura para dibujarla (botón táctil o barra de PC). Ver AbilityIcons.draw_slot.
+static func ability_slot_state(kit: AbilityKit, slot: String) -> Dictionary:
+	var a := kit.ability(slot)
+	return {
+		"effect": int(a.effect),
+		"slot": slot,
+		"charges": kit.charges.get(slot, 0),
+		"max_charges": a.max_charges,
+		"can_use": kit.can_cast(slot),
+		"ult_fill": float(kit.ult_points) / maxf(kit.ult_cost(), 1) if slot == "X" else 0.0,
+	}
 
 
 func _update_interact_button() -> void:
@@ -149,6 +161,7 @@ func _update_interact_button() -> void:
 	var action := _pawtner.available_interaction
 	button.visible = _touch.is_touch_mode() and action != ""
 	button.set_label(action)
+	button.set_symbol(INTERACT_SYMBOLS.get(action, ""), action, false)
 
 
 ## Botón de recarga: muestra el cargador y, mientras recarga, su progreso en el anillo.
@@ -161,7 +174,7 @@ func _update_reload_button() -> void:
 	if not button.visible:
 		return
 	var fill := weapon.reload_progress() if weapon.is_reloading else -1.0
-	button.set_state("R", "%d/%d" % [weapon.ammo, weapon.data.magazine], not weapon.can_manual_reload(), fill)
+	button.set_symbol("reload", "%d/%d" % [weapon.ammo, weapon.data.magazine], not weapon.can_manual_reload(), fill)
 
 
 func _read_touch() -> void:
