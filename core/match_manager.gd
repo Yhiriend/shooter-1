@@ -152,6 +152,10 @@ func _ready() -> void:
 	var pause := PauseMenu.new()
 	pause.name = "PauseMenu"
 	hud.add_child(pause)
+	# Contador de FPS y ping (se muestra si está activado en Ajustes).
+	var stats := StatsOverlay.new()
+	stats.name = "StatsOverlay"
+	add_child(stats)
 
 	var picked := await _pick_character(hud)
 	_spawn_teams(picked)
@@ -758,6 +762,8 @@ func _spawn(character: CharacterData, team: int, is_player: bool) -> Pawtner:
 		var bot := BotController.new()
 		bot.name = "BotController"
 		bot.setup(_map)
+		# Los rivales usan la dificultad elegida en Ajustes; tu compañero, siempre Normal.
+		bot.apply_preset(Settings.bot_preset() if team == 1 else Settings.BOT_PRESETS[Settings.Difficulty.NORMAL])
 		p.add_child(bot)
 		_apply_bot_permissions(p)
 	_map.add_child(p)

@@ -239,7 +239,7 @@ Los bots completan los equipos para que un solo desarrollador pueda probar todas
     5. *Objetivo:* siembra si lleva la semilla (en la maceta siembra aunque haya rivales a la vista si su compañero vive y lo cubre; solo, espera a no ver a nadie); arranca la planta si defiende; protege a quien siembra o arranca.
     6. *Rescate:* si su compañero cae y no hay enemigos a la vista, va a abrazar el peluche.
     7. *Habilidades:* cada habilidad trae una regla de uso simple (por ejemplo, la Nube de bambú se lanza entre el bot y el enemigo visto).
-- **Dificultad ajustable:** tiempo de reacción (0,25–0,6 s), error de puntería extra y agresividad. Sirve para probar el balance contra bots fáciles y difíciles.
+- **Dificultad (Ajustes):** Fácil, Normal o Difícil para los bots rivales; tu compañero bot juega siempre en Normal. Cambia el tiempo de reacción (0,75 / 0,4 / 0,22 s), el error de puntería inicial (13° / 7° / 4°) y lo que tarda en afinar, las ráfagas y la pausa mínima entre habilidades (11 / 6 / 4 s). Los valores están en `core/settings.gd` (`BOT_PRESETS`).
 - **Al bot aliado se le puede dar órdenes con el ping:** «voy», «enemigo» o «cuidado» cambian su objetivo.
 
 ## Controles, cámara y visión
@@ -348,6 +348,9 @@ Todo debe verse tierno de lejos y leerse claro en medio de un tiroteo. Si hay qu
 - **Muerte tierna (hoy):** el Pawtner se deshace en una nube de pelusa de su color y queda su peluche: su propio modelo en pequeño, tumbado boca arriba, con un aro del color del equipo, que aparece con un rebote.
 - **Animaciones de combate (hoy):** por código en `pawtners/pawtner_animator.gd` (un SkeletonModifier3D que corre después de Idle/Walk/Sprint): al apuntar o disparar las manos suben al frente (las dos con escopeta o rifle), retroceso de mano y cuerpo en cada disparo, manos al centro sacudiendo el arma al recargar, arco de la mano y giro del cuerpo al lanzar una habilidad, cabeza y cuerpo hacia atrás al recibir daño y tambaleo al estar aturdido. Cada Pawtner lleva en la mano un arma de juguete según la equipada (pistola de burbujas, escopeta de confeti o rifle de semillas).
 - **UI:** redondeada y con iconos de patitas; nombre, vida, escudo y munición flotan sobre el personaje, como en la referencia.
+- **Menú inicial (hoy):** título con patitas, los 4 Pawtners girando sobre una tarima de césped, botones «Probar Pawtner», «Partida» y «Ajustes», la dificultad elegida y la versión. Ajustes (también desde la pausa): dificultad de los rivales, «Mostrar FPS y ping» y volumen de música y de efectos; se guardan en el teléfono (`user://settings.cfg`).
+- **Contador de rendimiento:** arriba a la izquierda, junto a la pausa: FPS (verde ≥ 55, amarillo ≥ 30, rojo por debajo), tiempo de cuadro, llamadas de dibujo y ping (muestra «sin conexión» hasta que exista el multijugador; `StatsOverlay.ping_ms`).
+- **Icono del lanzador:** la cabeza de Mochi sobre un degradado lila y rosa con patitas, en versión clásica (192 px) y adaptativa de Android (frente y fondo de 432 px), generados con `tools/render_icon.gd` en `ui/icon/`.
 - **Botones de habilidad (hoy):** cada habilidad tiene su icono dibujado por código (`ui/ability_icons.gd`): ovillo, cascabel, impulso, ojo nocturno, zanahoria, terrones, madriguera, gran salto, bambú, miel, nubes, naranja, poza termal, pajarito y escudo con corazón. La ranura es redonda con una patita de detalle, la tecla en una insignia, las cargas como puntitos en el borde y la definitiva con un anillo que se llena y late cuando está lista; se apaga si no se puede usar. Recarga e interacción (sembrar, arrancar, rescatar) también llevan icono. En PC, la misma barra aparece abajo al centro en lugar del texto de habilidades.
 
 ## Arquitectura técnica en Godot 4

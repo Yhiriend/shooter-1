@@ -66,8 +66,10 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	Settings.ensure_loaded()
 	for i in POOL_3D:
 		var p := AudioStreamPlayer3D.new()
+		p.bus = Settings.SFX_BUS
 		p.unit_size = 9.0
 		p.max_distance = 40.0
 		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
@@ -76,6 +78,7 @@ func _ready() -> void:
 		_pool_3d.append(p)
 	for i in POOL_2D:
 		var p := AudioStreamPlayer.new()
+		p.bus = Settings.SFX_BUS
 		add_child(p)
 		_pool_2d.append(p)
 	# El oído va en el punto del suelo que mira la cámara (no a 18 m de altura).
@@ -86,6 +89,7 @@ func _ready() -> void:
 	_music_old = AudioStreamPlayer.new()
 	for player in [_music, _music_old]:
 		player.volume_db = MUSIC_DB
+		player.bus = Settings.MUSIC_BUS
 		add_child(player)
 		# Bucle a mano: el bucle interno de AudioStreamWAV hecho por código cerraba el juego en Android
 		# al volver al inicio (lee más allá del final del búfer).

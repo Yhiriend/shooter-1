@@ -5,8 +5,8 @@ extends RefCounted
 ## Solo usan lo que su equipo ve u oye, como el resto de la IA. Ver docs/GDD.md, «Bots (IA)».
 
 const THINK_INTERVAL := 0.4
-## Pausa mínima entre dos usos de la misma ranura.
-const SLOT_COOLDOWN := 6.0
+## Pausa mínima entre dos usos de la misma ranura (según la dificultad).
+var slot_cooldown := 6.0
 ## Lo único que preparan los bots durante la compra.
 const SETUP_EFFECTS: Array[AbilityData.Effect] = [AbilityData.Effect.ORANGE_TRAP, AbilityData.Effect.WATCHER]
 
@@ -34,7 +34,7 @@ func think(bot: BotController, p: Pawtner, delta: float) -> void:
 		if p.setup_lock and not (a.effect in SETUP_EFFECTS):
 			continue
 		if _ready(p, a.slot) and _try(bot, p, a, m):
-			_cooldowns[a.slot] = SLOT_COOLDOWN
+			_cooldowns[a.slot] = slot_cooldown
 			return  # una habilidad por decisión
 
 

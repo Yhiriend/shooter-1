@@ -1,14 +1,15 @@
 class_name PauseMenu
 extends Control
-## Botón de pausa (arriba a la izquierda) y menú: Reanudar, Cambiar Pawtner o Menú principal.
+## Botón de pausa (arriba a la izquierda) y menú: Reanudar, Ajustes, Cambiar Pawtner o Menú principal.
 ## También se abre con Esc o con el botón «atrás» de Android.
 
 const PANEL_COLOR := Color(0.12, 0.09, 0.18, 0.85)
 
 var _button: Button
 var _panel: Control
-## Panel de configuración de la sala de pruebas abierto (o null).
-var _settings: PracticeSettings
+## Panel abierto encima de la pausa (Ajustes o configuración de la sala), o null.
+## Los dos tienen la señal `closed` y el método `close()`.
+var _settings: Control
 
 
 func _ready() -> void:
@@ -38,6 +39,7 @@ func _ready() -> void:
 	var buttons := [EndScreen._button("Reanudar", toggle)]
 	if GameMode.practice:
 		buttons.append(EndScreen._button("Configurar sala", _open_practice_settings))
+	buttons.append(EndScreen._button("Ajustes", _open_settings))
 	buttons.append(EndScreen._button("Cambiar Pawtner", _change_pawtner))
 	buttons.append(EndScreen._button("Menú principal", func() -> void: GameMode.go_to_menu(get_tree())))
 	for b in buttons:
@@ -67,7 +69,7 @@ func _notification(what: int) -> void:
 ## Esc / «atrás»: con la configuración abierta vuelve a la pausa; si no, pausa o reanuda.
 func _back() -> void:
 	if _settings:
-		_settings.close()
+		_settings.call("close")
 	else:
 		toggle()
 
@@ -79,11 +81,24 @@ func toggle() -> void:
 
 ## Sala de pruebas: qué pueden hacer los demás Pawtners. Al cerrarla se vuelve a la pausa.
 func _open_practice_settings() -> void:
+	var practice := PracticeSettings.new()
+	practice.name = "PracticeSettings"
+	_show_over_pause(practice)
+
+
+## Ajustes del jugador (dificultad, FPS y ping, volúmenes). Al cerrarlos se vuelve a la pausa.
+func _open_settings() -> void:
+	var settings := SettingsPanel.new()
+	settings.name = "SettingsPanel"
+	settings.in_match = true
+	_show_over_pause(settings)
+
+
+func _show_over_pause(panel: Control) -> void:
 	_panel.visible = false
-	_settings = PracticeSettings.new()
-	_settings.name = "PracticeSettings"
-	add_child(_settings)
-	_settings.closed.connect(func() -> void:
+	_settings = panel
+	add_child(panel)
+	panel.connect("closed", func() -> void:
 		_settings = null
 		_panel.visible = true)
 

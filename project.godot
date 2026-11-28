@@ -14,7 +14,7 @@ config/name="Shooter1"
 run/main_scene="res://ui/main_menu.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.7", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://ui/icon/icon.png"
 
 [display]
 

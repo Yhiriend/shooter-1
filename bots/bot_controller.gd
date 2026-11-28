@@ -57,6 +57,16 @@ var _abilities := BotAbilities.new()
 var _staging := false
 
 
+## Aplica una dificultad (ver Settings.BOT_PRESETS).
+func apply_preset(preset: Dictionary) -> void:
+	reaction_time = preset["reaction"]
+	aim_error_deg = preset["aim_error"]
+	aim_settle_time = preset["settle"]
+	burst_time = preset["burst"]
+	burst_pause = preset["pause"]
+	_abilities.slot_cooldown = preset["ability_cooldown"]
+
+
 func setup(map: HuertoLunar) -> void:
 	_map = map
 
