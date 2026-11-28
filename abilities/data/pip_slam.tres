@@ -6,10 +6,10 @@
 script = ExtResource("1_data")
 display_name = "Tierra al aire"
 slot = "Q"
-description = "Golpe al suelo: enemigos a 3 m quedan lentos y con el cono ×3 durante 1,5 s."
+description = "Golpe al suelo: enemigos a 3,5 m quedan lentos y con el cono ×3 durante 2 s."
 effect = 5
 price = 200
 max_charges = 1
-radius = 3.0
-duration = 1.5
+radius = 3.5
+duration = 2.0
 amount = 0.6

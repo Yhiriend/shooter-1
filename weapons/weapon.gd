@@ -134,6 +134,8 @@ func _fire() -> void:
 		# Nace en el centro (nunca dentro de un muro); el alcance suma ese tramo extra.
 		p.setup(_owner_pawtner, origin, dir * data.projectile_speed, damage, data.max_range + MUZZLE_FORWARD,
 			data.projectile_color, data.projectile_radius, exclude)
+		p.falloff_start = data.falloff_start
+		p.falloff_min = data.falloff_min
 		get_tree().current_scene.add_child(p)
 
 	ammo -= 1

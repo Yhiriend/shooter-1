@@ -32,6 +32,10 @@ extends Resource
 @export var max_range := 14.0
 @export var projectile_color := Color(1, 1, 1)
 @export var projectile_radius := 0.08
+## Caída de daño con la distancia: daño completo hasta `falloff_start` metros y luego baja
+## en línea recta hasta `falloff_min` (fracción) en el alcance máximo. 0 = sin caída.
+@export var falloff_start := 0.0
+@export var falloff_min := 1.0
 ## Distancia a la que se oye el disparo (ondas de sonido).
 @export var noise_radius := 30.0
 

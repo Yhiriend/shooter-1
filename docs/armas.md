@@ -1,6 +1,6 @@
 # Armas, escudos y precisión
 
-Referencia de las armas y escudos del MVP y de cómo funciona el disparo. Los valores son los que usa el juego hoy (26 de noviembre de 2026); se ajustan en playtest.
+Referencia de las armas y escudos del MVP y de cómo funciona el disparo. Los valores son los que usa el juego hoy (28 de noviembre de 2026, tras el primer balance con simulaciones); se ajustan en playtest.
 
 Para el diseño general, ver [GDD.md](GDD.md). Para Pawtners y habilidades, ver [pawtners.md](pawtners.md).
 
@@ -12,13 +12,14 @@ Cada Pawtner porta **un arma y un escudo (o ninguno)**. La vida base es 100 y no
 
 | | Pistola de burbujas | Escopeta de confeti | Rifle de semillas |
 | --- | --- | --- | --- |
-| **Precio** | Gratis (inicial) | 900 | 1.700 |
+| **Precio** | Gratis (inicial) | 900 | 1.500 |
 | **Daño** | 10 por bala (1/10 de la vida) | 6 perdigones de 17 | 50 (2 impactos matan) |
 | **Para matar (sin escudo)** | 10 balas | Los 6 perdigones (de cerca) | 2 impactos |
 | **Cargador** | 15 | 2 | 1 |
-| **Cadencia** | 0,2 s entre disparos (moderada) | 0,6 s | 1,4 s (la más baja) |
-| **Recarga** | 1,5 s | 2,0 s | 1,4 s después de cada tiro |
-| **Alcance** | 7,5 m | 4,5 m | 9 m |
+| **Cadencia** | 0,2 s entre disparos (moderada) | 0,6 s | 1,1 s (la más baja) |
+| **Recarga** | 1,5 s | 2,0 s | 1,1 s después de cada tiro |
+| **Alcance** | 7,5 m | 4,5 m | 11 m |
+| **Caída de daño** | No | Daño completo hasta 2 m; baja hasta el 50 % a 4,5 m | No |
 | **Cono quieto (medio ángulo)** | 0,8° | 12° | 0,6° |
 | **Cómo se dispara (móvil)** | Mantener (asistido) o empujar al borde (manual) | **Al soltar** | **Al soltar** |
 | **Cómo se dispara (PC)** | Mantener el clic | Mantener el clic | Al soltar el clic |
@@ -30,11 +31,11 @@ El arma con la que empiezas cada partida y a la que vuelves si mueres. Cada bala
 
 ### Escopeta de confeti
 
-Para esquinas y macetas. Cada disparo suelta 6 perdigones repartidos en un cono amplio, y cada uno hace 17 de daño: solo mata de un disparo si impactan todos, es decir, de muy cerca. Moverse casi no le afecta (×1,2 corriendo). 2 disparos por cargador.
+Para esquinas y macetas. Cada disparo suelta 6 perdigones repartidos en un cono amplio, y cada uno hace 17 de daño: solo mata de un disparo si impactan todos, es decir, de muy cerca. Los perdigones pierden fuerza con la distancia: daño completo hasta 2 m y la mitad en el alcance máximo (4,5 m). Moverse casi no le afecta (×1,2 corriendo). 2 disparos por cargador.
 
 ### Rifle de semillas
 
-El arma de precisión. Mantener el joystick de disparo solo apunta; el tiro sale **al soltar** (en PC, al soltar el clic). Cada impacto hace 50, así que 2 impactos matan, pero el cargador es de 1 bala: cada tiro obliga a recargar 1,4 s. Si sueltas mientras recarga, el tiro no sale.
+El arma de precisión. Mantener el joystick de disparo solo apunta; el tiro sale **al soltar** (en PC, al soltar el clic). Cada impacto hace 50, así que 2 impactos matan, pero el cargador es de 1 bala: cada tiro obliga a recargar 1,1 s. Si sueltas mientras recarga, el tiro no sale.
 
 ## Apuntado en el móvil
 
@@ -61,7 +62,7 @@ El tamaño del cono depende de cómo te mueves:
 | Caminando (joystick a menos de la mitad) | ×1,5 | ×1 |
 | Corriendo | ×3 | ×1,2 |
 | Apuntado fino (solo PC, clic derecho) | ×0,6 adicional | ×0,6 adicional |
-| Tierra al aire de Pip | ×3 adicional durante 1,5 s | ×3 adicional |
+| Tierra al aire de Pip | ×3 adicional durante 2 s | ×3 adicional |
 
 Además, los disparos seguidos abren el cono (*bloom*) en la pistola; el rifle y la escopeta no tienen *bloom*.
 

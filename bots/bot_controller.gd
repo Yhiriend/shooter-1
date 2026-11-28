@@ -322,7 +322,16 @@ func _combat(delta: float) -> void:
 
 	if dist > engage and _should_hold_ground(_target.global_position):
 		# Defensor: no sale a buscar al rival; aguanta el ángulo y espera a que entre.
-		if _target_time >= reaction_time and dist <= _pawtner.weapon.data.max_range:
+		if dist > _pawtner.weapon.data.max_range:
+			# Fuera de su alcance (p. ej. un rifle contra su escopeta): no se queda de blanco;
+			# retrocede hacia su maceta para romper la línea de vista y esperarlo de cerca.
+			_repath_left -= delta
+			if _repath_left <= 0.0 or _path_index >= _path.size():
+				_set_path_to(_fallback_point(_target.global_position))
+				_repath_left = 0.6
+			_move_along_path(false)
+			return
+		if _target_time >= reaction_time:
 			_burst_clock += delta
 			if fmod(_burst_clock, burst_time + burst_pause) < burst_time:
 				_pawtner.wants_shoot = true
@@ -418,6 +427,21 @@ func _should_hold_ground(pos: Vector3) -> bool:
 	if m == null or m.is_attacker(_pawtner) or m.phase != MatchManager.Phase.ACTION:
 		return false
 	return _map.world_to_cell(pos).y > DEFENSE_MAX_ROW
+
+
+## Punto al que retroceder lejos de `threat`: hacia la maceta más cercana (la que está
+## guardando; no usa información oculta como el objetivo rival) o, si ya está en ella,
+## unos metros más atrás en dirección contraria a la amenaza.
+func _fallback_point(threat: Vector3) -> Vector3:
+	var a := _map.zone_center("A")
+	var b := _map.zone_center("B")
+	var pos := _pawtner.global_position
+	var home := a if pos.distance_to(a) <= pos.distance_to(b) else b
+	var away := _pawtner.global_position - threat
+	away.y = 0.0
+	if pos.distance_to(home) < 3.0 and away.length_squared() > 0.01:
+		return _map.nearest_free_point(pos + away.normalized() * 4.0)
+	return home
 
 
 func _investigate(pos: Vector3) -> void:

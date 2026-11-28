@@ -149,7 +149,7 @@ El MVP tiene 3 armas con identidades claras. Cada arma tiene su cadencia; la del
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Pistola de burbujas | Gratis | 15 | 10 por bala (1/10 de la vida) | 0,2 (moderada) | 1,5 s | 7,5 m | Arma inicial; dispara mientras se mantiene |
 | Escopeta de confeti | 900 | 2 | 6 perdigones de 17 (si impactan todos, mata) | 0,6 | 2,0 s | 4,5 m | Cono amplio; para esquinas y macetas |
-| Rifle de semillas | 1.700 | 1 | 50 (2 impactos matan) | 1,4 (la más baja) | 1,4 s tras cada tiro | 9 m | Se apunta arrastrando y **dispara al soltar** |
+| Rifle de semillas | 1.500 | 1 | 50 (2 impactos matan) | 1,1 (la más baja) | 1,1 s tras cada tiro | 11 m | Se apunta arrastrando y **dispara al soltar** |
 
 Notas de diseño de las armas:
 
@@ -207,11 +207,11 @@ Un toque corto sin arrastrar lanza las de dirección y área hacia donde mira el
 | Pawtner | Tecla | Habilidad | Coste | Efecto |
 | --- | --- | --- | --- | --- |
 | Mochi | C | Ovillo rebotón | 200 | Ovillo que rebota en coberturas; al detenerse revela enemigos a 5 m durante 2 s |
-| Mochi | Q | Cascabel | 150 | Estalla y deja con 1 m de visión durante 1,5 s a los enemigos que vean el estallido con su visión real, sin importar hacia dónde miren (no afecta a tu equipo) |
+| Mochi | Q | Cascabel | 150 | Estalla y deja con 1 m de visión durante 1,5 s a los enemigos a 6 m que vean el estallido con su visión real, sin importar hacia dónde miren (no afecta a tu equipo) |
 | Mochi | E | Salto felino | Gratis | Impulso de 4 m; se recupera con cada eliminación |
 | Mochi | X | Ojos nocturnos | 5 pts | 8 s viendo las huellas de todo enemigo que corra, en todo el mapa |
 | Pip | C | Zanahoria señuelo | 100 | Genera ondas de pasos falsos durante 4 s |
-| Pip | Q | Tierra al aire | 200 | Golpe al suelo: enemigos a 3 m quedan lentos y con dispersión ×3 durante 1,5 s |
+| Pip | Q | Tierra al aire | 200 | Golpe al suelo: enemigos a 3,5 m quedan lentos y con dispersión ×3 durante 2 s |
 | Pip | E | Madriguera rápida | Gratis | Viaja bajo tierra hasta 6 m, pasando bajo coberturas; deja un montículo visible |
 | Pip | X | Gran salto | 5 pts | Salta a un punto visible a 15 m y aturde al caer en 4 m |
 | Tofu | C | Muro de bambú | 200 | Muro de 6 m que dura 10 s; bloquea balas y visión; 300 de vida |
@@ -233,7 +233,7 @@ Los bots completan los equipos para que un solo desarrollador pueda probar todas
 - **Misma precisión:** disparan con el mismo cono que el jugador, así que también deben frenar para acertar.
 - **Comportamiento por estados:**
     1. *Compra:* elige arma y habilidades según sus croquetas (reglas simples: eco, compra parcial, compra completa).
-    2. *Avance:* los atacantes eligen ruta (65 % por el pasillo de la maceta, 35 % por la rampa central) y se reúnen en un punto antes de entrar; entran juntos cuando el dúo está reunido, cuando uno ya pelea o cuando quedan 50 s. Si atacas tú, tu compañero bot espera en el punto y entra contigo cuando te acercas a una maceta (a menos de 9 m). Los defensores van a su maceta y, antes de la siembra, no persiguen más allá de la fila 15: aguantan el ángulo.
+    2. *Avance:* los atacantes eligen ruta (65 % por el pasillo de la maceta, 35 % por la rampa central) y se reúnen en un punto antes de entrar; entran juntos cuando el dúo está reunido, cuando uno ya pelea o cuando quedan 50 s. Si atacas tú, tu compañero bot espera en el punto y entra contigo cuando te acercas a una maceta (a menos de 9 m). Los defensores van a su maceta y, antes de la siembra, no persiguen más allá de la fila 15: aguantan el ángulo; si el rival los ve desde más lejos de lo que alcanza su arma (por ejemplo, un rifle contra su escopeta), retroceden hacia la maceta más cercana para romper la línea de vista.
     3. *Combate:* al ver a un enemigo, frena, apunta con un tiempo de reacción y dispara en ráfagas; busca cobertura si pierde vida.
     4. *Investigar:* al ver ondas de sonido, va hacia ellas con cuidado (caminando).
     5. *Objetivo:* siembra si lleva la semilla (en la maceta siembra aunque haya rivales a la vista si su compañero vive y lo cubre; solo, espera a no ver a nadie); arranca la planta si defiende; protege a quien siembra o arranca.
@@ -535,6 +535,18 @@ Hecho de feedback y controles:
 - [x] Número de vida dentro de la barra sobre la cabeza; con escudo, «+N» en azul claro a su lado
 - [x] Munición sobre la cabeza: un segmento por bala del cargador bajo la barra de vida (en todos los Pawtners visibles); mientras recarga, una barra gris se llena con el progreso
 - [x] Respuesta al recibir daño: números de daño que saltan y rebotan (amarillos los tuyos, blancos los de tu compañero, azules si solo pegaron al escudo, coral sobre tu equipo; los perdigones de un disparo se suman en un número; respetan la niebla), destello blanco y aplastón del modelo, temblor de cámara proporcional al daño y borde rojo en la pantalla cuando te dan
+
+Primer balance con simulaciones (28 de noviembre de 2026; `tools/balance_sim.gd` y `tools/balance_report.py`, 48 partidas de 4 bots en Normal por tanda):
+
+| | Antes | Después |
+| --- | --- | --- |
+| Ganan los atacantes | 56 % | 57 % |
+| Si se siembra, ganan los atacantes | 72 % | 69 % |
+| K/D de la escopeta / del rifle | 1,72 / 0,43 | 1,38 / 1,01 |
+| Escopeta contra rifle (bajas en sus duelos) | 74 % / 26 % | 57 % / 43 % |
+| Pawtner con menos / más victorias | Pip 42 % / Mochi 58 % | Pip 47 % / Mochi 53 % |
+
+Cambios: rifle a 1.500, 11 m y 1,1 s entre tiros; caída de daño en la escopeta (completo hasta 2 m, 50 % a 4,5 m); Cascabel con 6 m de radio; Tierra al aire a 3,5 m y 2 s; Gran salto aturde 1,5 s; los bots defensores retroceden si el rival los supera en alcance.
 
 ## Riesgos y preguntas abiertas
 

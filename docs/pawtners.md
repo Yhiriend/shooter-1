@@ -61,7 +61,7 @@ Un toque corto sin arrastrar lanza las de dirección y área hacia donde mira tu
 | Tecla | Habilidad | Modo | Coste | Qué hace |
 | --- | --- | --- | --- | --- |
 | C | **Ovillo rebotón** | Dirección | 200 (máx. 1) | Lanza un ovillo en línea recta, hasta 12 m. Rebota en coberturas hasta 3 veces (pierde un 20 % de velocidad en cada rebote). Al detenerse (1,4 s o tras el último rebote) revela a tu equipo a todos los enemigos a 5 m durante 2 s. |
-| Q | **Cascabel** | Área | 150 (máx. 2) | Lo lanzas a un punto a hasta 8 m; vuela 0,5 s (o hasta chocar) y estalla con un destello de luz blanca. Los enemigos a 8 m del estallido que lo vean con su visión real (dentro de su radio de visión y con línea de vista; da igual hacia dónde miren) quedan con 1 m de visión durante 1,5 s. No afecta a tu equipo. |
+| Q | **Cascabel** | Área | 150 (máx. 2) | Lo lanzas a un punto a hasta 8 m; vuela 0,5 s (o hasta chocar) y estalla con un destello de luz blanca. Los enemigos a 6 m del estallido que lo vean con su visión real (dentro de su radio de visión y con línea de vista; da igual hacia dónde miren) quedan con 1 m de visión durante 1,5 s. No afecta a tu equipo. |
 | E | **Salto felino** | Instantánea | Gratis | Impulso de 4 m en 0,15 s hacia donde te mueves (si estás quieto, hacia donde miras). Choca con las paredes. Se recupera con cada eliminación en la ronda (si la gastaste). |
 | X | **Ojos nocturnos** | Instantánea | 5 puntos | Durante 8 s, tu equipo ve a todo enemigo que esté corriendo, en todo el mapa. Quien camina o está quieto no aparece. |
 
@@ -78,9 +78,9 @@ Un toque corto sin arrastrar lanza las de dirección y área hacia donde mira tu
 | Tecla | Habilidad | Modo | Coste | Qué hace |
 | --- | --- | --- | --- | --- |
 | C | **Zanahoria señuelo** | Área | 100 (máx. 2) | Planta una zanahoria a hasta 8 m. Durante 4 s genera ondas de pasos falsos (una cada 0,35 s) que los enemigos a 15 m oyen como si fueran pasos reales. |
-| Q | **Tierra al aire** | Instantánea | 200 (máx. 1) | Golpe al suelo: los enemigos a 3 m quedan lentos (60 % de velocidad) y con el cono de disparo ×3 durante 1,5 s. |
+| Q | **Tierra al aire** | Instantánea | 200 (máx. 1) | Golpe al suelo: los enemigos a 3,5 m quedan lentos (60 % de velocidad) y con el cono de disparo ×3 durante 2 s. |
 | E | **Madriguera rápida** | Instantánea | Gratis | Se mete bajo tierra 0,4 s y sale hasta 6 m más allá, en la dirección en que te mueves (si estás quieto, hacia donde miras). Pasa por debajo de coberturas; sale en el punto libre más lejano. Mientras va bajo tierra no se le ve. Deja una marca en la entrada y en la salida. |
-| X | **Gran salto** | Área | 5 puntos | Salta en arco a un punto a hasta 15 m, por encima de las coberturas (0,8 s). Al caer aturde 1,2 s a los enemigos a 4 m. |
+| X | **Gran salto** | Área | 5 puntos | Salta en arco a un punto a hasta 15 m, por encima de las coberturas (0,8 s). Al caer aturde 1,5 s a los enemigos a 4 m. |
 
 **Consejos:** usa la zanahoria en el pasillo contrario al que vas a atacar. Tierra al aire es para cuando el rival está encima: lento y con el cono abierto, pierde el duelo.
 
@@ -147,7 +147,7 @@ Los bots compran cargas de C y Q con lo que les sobra después del arma y el esc
 | Salto felino | En combate y con menos de 50 de vida: sale hacia un costado |
 | Ojos nocturnos | Fuera de combate, con rivales vivos |
 | Zanahoria señuelo | Esperando en posición: a un costado |
-| Tierra al aire | En combate, con el enemigo a 3 m |
+| Tierra al aire | En combate, con el enemigo a 3,5 m |
 | Madriguera rápida | En combate y con menos de 40 de vida: se aleja del enemigo |
 | Gran salto | En combate, con el enemigo entre 4 y 15 m: cae encima |
 | Muro de bambú | En combate, mientras siembra o arranca, o herido |

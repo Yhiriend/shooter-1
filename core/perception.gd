@@ -76,7 +76,17 @@ func setup(map: HuertoLunar, player_team: int) -> void:
 func register(p: Pawtner) -> void:
 	if not pawtners.has(p):
 		pawtners.append(p)
-		p.tree_exiting.connect(func() -> void: pawtners.erase(p))
+		p.tree_exiting.connect(func() -> void: _forget(p))
+
+
+## Un Pawtner sale de la partida (cambio de Pawtner, vuelta al menú): se borra de todas las
+## listas, también de las revelaciones en curso, para no quedarse con una referencia liberada.
+func _forget(p: Pawtner) -> void:
+	pawtners.erase(p)
+	for forced in _forced_reveal:
+		forced.erase(p)
+	for seen in _visible_by_team:
+		seen.erase(p)
 
 
 func team_rids(team: int) -> Array[RID]:
@@ -183,7 +193,10 @@ func _physics_process(delta: float) -> void:
 	if _map == null:
 		return
 	for forced in _forced_reveal:
-		for p: Pawtner in forced.keys():
+		for p: Variant in forced.keys():
+			if not is_instance_valid(p):
+				forced.erase(p)
+				continue
 			forced[p] -= delta
 			if forced[p] <= 0.0:
 				forced.erase(p)

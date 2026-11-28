@@ -22,3 +22,5 @@ walk_spread_mult = 1.0
 run_spread_mult = 1.2
 bloom_per_shot_deg = 0.0
 touch_fire_on_release = true
+falloff_start = 2.0
+falloff_min = 0.5
