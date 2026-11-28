@@ -14,6 +14,8 @@ const FLASH_COLOR := Color(1.0, 1.0, 0.94)
 const FLASH_TIME := 0.45
 const FLASH_SPHERE_RADIUS := 1.8
 const FLASH_LIGHT_ENERGY := 3.0
+## Volumen del estallido del cascabel: −6 dB = la mitad de amplitud.
+const BELL_VOLUME_DB := -6.0
 
 var kind := Kind.YARN
 var owner_pawtner: Pawtner
@@ -42,17 +44,46 @@ func setup(object_kind: Kind, from: Pawtner, target: Vector3, effect_radius: flo
 	_velocity = dir * (YARN_SPEED if kind == Kind.YARN else position.distance_to(_target) / BELL_FLIGHT_TIME)
 
 
+const YARN_COLOR := Color(1.0, 0.6, 0.75)
+const BELL_COLOR := Color(1.0, 0.82, 0.25)
+
+var _model: Node3D
+
+
 func _ready() -> void:
-	var s := SphereMesh.new()
-	s.radius = 0.18
-	s.height = 0.36
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.6, 0.75) if kind == Kind.YARN else Color(1.0, 0.85, 0.3)
-	s.material = mat
-	var mi := MeshInstance3D.new()
-	mi.mesh = s
-	add_child(mi)
+	_model = Node3D.new()
+	add_child(_model)
+	if kind == Kind.YARN:
+		# Ovillo: bola rosa con dos vueltas de hilo más oscuro.
+		_model.add_child(Fx.mesh_instance(Fx.sphere(0.2), YARN_COLOR))
+		for k in 2:
+			var band := TorusMesh.new()
+			band.inner_radius = 0.18
+			band.outer_radius = 0.22
+			var mi := Fx.mesh_instance(band, YARN_COLOR.darkened(0.2))
+			mi.rotation = Vector3(PI * 0.5, 0.0, k * PI * 0.5 + 0.4)
+			_model.add_child(mi)
+		Fx.follow(self, YARN_COLOR, YARN_LIFETIME + 0.2, {"amount": 16, "lifetime": 0.4,
+			"speed": Vector2(0.0, 0.3), "size": Vector2(0.12, 0.2), "gravity": Vector3.ZERO, "team": team})
+	else:
+		# Cascabel dorado con su ranura y un brillo que lo sigue.
+		var bell := Fx.mesh_instance(Fx.sphere(0.17), BELL_COLOR)
+		(bell.material_override as StandardMaterial3D).metallic = 0.6
+		(bell.material_override as StandardMaterial3D).roughness = 0.3
+		_model.add_child(bell)
+		var slot := BoxMesh.new()
+		slot.size = Vector3(0.24, 0.035, 0.06)
+		_model.add_child(Fx.mesh_instance(slot, Color(0.35, 0.25, 0.1), Vector3(0, -0.05, 0.14)))
+		Fx.follow(self, Color(1.0, 0.95, 0.7), BELL_FLIGHT_TIME + 0.1, {"amount": 12, "lifetime": 0.3,
+			"glow": true, "speed": Vector2(0.0, 0.3), "size": Vector2(0.05, 0.1), "gravity": Vector3.ZERO, "team": team})
+
+
+func _process(delta: float) -> void:
+	# Gira mientras vuela (el ovillo rueda, el cascabel bambolea).
+	if _model and not _done:
+		var axis := Vector3(_velocity.z, 0.0, -_velocity.x)
+		if axis.length_squared() > 0.001:
+			_model.rotate(axis.normalized(), _velocity.length() * delta / 0.2 * (1.0 if kind == Kind.YARN else 0.3))
 
 
 func _physics_process(delta: float) -> void:
@@ -107,8 +138,13 @@ func _finish() -> void:
 	if kind == Kind.BELL:
 		_spawn_flash()
 	else:
-		AbilityEffects.spawn_pulse(global_position, radius, Color(1.0, 0.6, 0.75))
-	Sfx.at("bell" if kind == Kind.BELL else "chime", global_position)
+		AbilityEffects.spawn_pulse(global_position, radius, YARN_COLOR)
+		Fx.burst(global_position, YARN_COLOR, {"amount": 18, "speed": Vector2(2.0, 4.0), "glow": true,
+			"size": Vector2(0.08, 0.16), "gravity": Vector3(0, -3, 0), "color2": Color.WHITE, "team": team})
+	if kind == Kind.BELL:
+		Sfx.at("bell", global_position, BELL_VOLUME_DB)
+	else:
+		Sfx.at("chime", global_position)
 	queue_free()
 
 

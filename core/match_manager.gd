@@ -579,6 +579,7 @@ func _plant_seed(p: Pawtner) -> void:
 	economy.add_team(pawtners, attacker_team, Economy.OBJECTIVE_REWARD)
 	_plant_progress = 0.0
 	_set_phase(Phase.PLANTED, MoonPlant.GROW_TIME)
+	_update_spectator_camera()
 
 
 # --- Interacciones: sembrar, arrancar, rescatar ---
@@ -710,11 +711,20 @@ func _on_pawtner_died(victim: Pawtner, killer: Pawtner) -> void:
 		plush.global_position = Vector3(victim.global_position.x, 0.0, victim.global_position.z)
 		plush.reset_physics_interpolation()
 		plushes.append(plush)
-	if victim == player:
-		# Mientras estás muerto, la cámara sigue a tu compañero.
-		for p in team_members(player.team):
-			if p != player and p.is_alive:
-				_camera.set_target(p)
+	_update_spectator_camera()
+
+
+## Mientras estás muerto, la cámara sigue a tu compañero vivo; si no queda ninguno y la
+## semilla está sembrada, sigue a la planta. Se llama al morir alguien y al sembrar.
+func _update_spectator_camera() -> void:
+	if player == null or player.is_alive:
+		return
+	for p in team_members(player.team):
+		if p != player and p.is_alive:
+			_camera.set_target(p)
+			return
+	if plant and is_instance_valid(plant):
+		_camera.set_target(plant)
 
 
 # --- Creación de Pawtners ---
@@ -769,11 +779,17 @@ func total_calm(caster: Pawtner, revive_health: float, shield_points: float, shi
 		mate.revive(revive_health)
 		if mate == player:
 			_camera.set_target(player)
+		# Columna de chispas verdes al revivir.
 		AbilityEffects.spawn_pulse(pos, 2.0, Color(0.6, 1.0, 0.7))
+		Fx.burst(pos + Vector3.UP * 0.3, Color(0.6, 1.0, 0.7), {"amount": 30, "glow": true, "radius": 0.5,
+			"speed": Vector2(1.5, 3.5), "spread": 20.0, "gravity": Vector3(0, 1.0, 0), "size": Vector2(0.07, 0.14),
+			"lifetime": 1.0, "color2": Color.WHITE, "team": caster.team})
 		return
 	for mate in team_members(caster.team):
 		if mate.shield < shield_points:
 			mate.set_armor(1, shield_points, shield_reduction)
+		# Burbuja de escudo que se infla alrededor de cada uno.
+		Fx.bubble(mate.global_position + Vector3.UP * 0.7, 1.1, Color(0.75, 0.9, 1.0), 0.6, caster.team)
 		AbilityEffects.spawn_pulse(mate.global_position, 1.5, Color(0.85, 0.95, 1.0))
 
 

@@ -79,6 +79,49 @@ func _ready() -> void:
 				Perception.current.add_watcher(self, team, radius, dir, WATCHER_HALF_ANGLE)
 	_mesh.material_override = mat
 	add_child(_mesh)
+	_decorate()
+	Fx.burst(global_position + Vector3.UP * 0.2, Fx.DIRT if kind != Kind.WATCHER else Color(0.7, 0.88, 1.0),
+		{"amount": 8, "speed": Vector2(1.0, 2.0), "spread": 50.0, "gravity": Vector3(0, -8, 0), "team": team})
+
+
+## Detalles de cada objeto sobre su forma básica.
+func _decorate() -> void:
+	var leaf := Color(0.4, 0.72, 0.32)
+	match kind:
+		Kind.TRAP:
+			# Naranja con rabito y hoja.
+			_mesh.scale = Vector3(1.0, 0.9, 1.0)
+			add_child(Fx.mesh_instance(Fx.cylinder(0.025, 0.08, 6), Color(0.45, 0.32, 0.2), Vector3(0, 0.44, 0)))
+			var l := Fx.mesh_instance(Fx.sphere(1.0, 6), leaf, Vector3(0.07, 0.45, 0), Vector3(0.1, 0.025, 0.05))
+			l.rotation.z = 0.4
+			add_child(l)
+		Kind.DECOY:
+			# Hojas de la zanahoria.
+			for k in 3:
+				var blade := Fx.mesh_instance(Fx.cylinder(0.03, 0.28, 5, 0.005), leaf, Vector3(0, 0.72, 0))
+				blade.rotate_object_local(Vector3.UP, k * TAU / 3.0)
+				blade.rotate_object_local(Vector3.RIGHT, 0.4)
+				add_child(blade)
+		Kind.WATCHER:
+			# Pajarito sobre un palito, mirando hacia donde vigila.
+			var dir := look_dir if look_dir != Vector3.ZERO else owner_pawtner.facing()
+			var pivot := Node3D.new()
+			pivot.rotation.y = atan2(-dir.x, -dir.z)
+			add_child(pivot)
+			_mesh.scale = Vector3(1.0, 0.9, 1.15)
+			pivot.add_child(Fx.mesh_instance(Fx.cylinder(0.04, 0.78, 6), Color(0.55, 0.4, 0.28), Vector3(0, 0.39, 0)))
+			var body := Color(0.55, 0.8, 1.0)
+			pivot.add_child(Fx.mesh_instance(Fx.sphere(0.16), body, Vector3(0, 1.22, -0.14)))
+			var beak := Fx.mesh_instance(Fx.cylinder(0.06, 0.14, 6, 0.0), Color(1.0, 0.65, 0.2), Vector3(0, 1.2, -0.33))
+			beak.rotation.x = -PI * 0.5
+			pivot.add_child(beak)
+			for side in [-1.0, 1.0]:
+				pivot.add_child(Fx.mesh_instance(Fx.sphere(0.05, 6), Color(0.1, 0.1, 0.12), Vector3(side * 0.08, 1.26, -0.27)))
+				var wing := Fx.mesh_instance(Fx.sphere(1.0, 8), body.darkened(0.15), Vector3(side * 0.24, 1.0, 0.02), Vector3(0.06, 0.15, 0.22))
+				pivot.add_child(wing)
+			var tail := Fx.mesh_instance(Fx.sphere(1.0, 6), body.darkened(0.15), Vector3(0, 1.05, 0.3), Vector3(0.1, 0.04, 0.16))
+			tail.rotation.x = 0.4
+			pivot.add_child(tail)
 
 
 func _exit_tree() -> void:
@@ -121,6 +164,10 @@ func _check_trap() -> void:
 			if damage > 0.0:
 				p.take_damage(damage, owner_pawtner if is_instance_valid(owner_pawtner) else null)
 			Sfx.at("trap", global_position, 2.0)
+			# Estalla la naranja: gotas de zumo.
+			Fx.burst(global_position + Vector3.UP * 0.25, Color(1.0, 0.6, 0.15), {"amount": 22,
+				"speed": Vector2(2.5, 5.0), "gravity": Vector3(0, -12, 0), "size": Vector2(0.08, 0.16),
+				"color2": Color(1.0, 0.8, 0.3), "team": team})
 			Perception.current.reveal_to_team(team, p, TRAP_REVEAL_TIME)
 			queue_free()
 			return

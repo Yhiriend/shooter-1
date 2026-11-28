@@ -19,7 +19,6 @@ var heal_per_second := 8.0
 var _time_left := 0.0
 var _tick_left := 0.0
 var _healed := {}  # Pawtner -> vida ya curada
-var _material: StandardMaterial3D
 
 
 func setup(zone_kind: Kind, owner_team: int, zone_radius: float, seconds: float, value := 0.0) -> void:
@@ -30,38 +29,76 @@ func setup(zone_kind: Kind, owner_team: int, zone_radius: float, seconds: float,
 	amount = value
 
 
+const SMOKE_COLOR := Color(0.85, 0.95, 0.85)
+const BIG_SMOKE_COLOR := Color(0.82, 0.78, 0.95)
+const HONEY_COLOR := Color(1.0, 0.7, 0.18)
+const HEAL_COLOR := Color(0.55, 0.85, 1.0)
+const SMOKE_SHADER := preload("res://abilities/shaders/smoke.gdshader")
+const POOL_SHADER := preload("res://abilities/shaders/pool.gdshader")
+
+## Material de la zona (shader): una sola malla por zona, sin partículas.
+var _shader_mat: ShaderMaterial
+
+
 func _ready() -> void:
 	_time_left = duration
-	_material = StandardMaterial3D.new()
-	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var mi := MeshInstance3D.new()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	match kind:
 		Kind.SMOKE, Kind.BIG_SMOKE:
-			var sphere := SphereMesh.new()
-			sphere.radius = radius
-			sphere.height = radius * 1.2
-			mi.mesh = sphere
-			mi.position.y = radius * 0.3
-			_material.albedo_color = Color(0.85, 0.95, 0.85, 0.9) if kind == Kind.SMOKE else Color(0.82, 0.78, 0.95, 0.9)
+			_build_cloud(SMOKE_COLOR if kind == Kind.SMOKE else BIG_SMOKE_COLOR)
 			if Perception.current:
 				# La Siesta del bosque solo tapa a los rivales: el equipo de Tofu ve a través.
 				var own := team if kind == Kind.BIG_SMOKE else -1
 				Perception.current.add_smoke(self, global_position, radius, own)
 				if own >= 0 and own == Perception.current.local_team:
-					_material.albedo_color.a = 0.35
-		Kind.HONEY, Kind.HEAL:
-			var disc := CylinderMesh.new()
-			disc.top_radius = radius
-			disc.bottom_radius = radius
-			disc.height = 0.04
-			mi.mesh = disc
-			mi.position.y = 0.05
-			_material.albedo_color = Color(1.0, 0.75, 0.25, 0.55) if kind == Kind.HONEY else Color(0.55, 0.85, 1.0, 0.55)
-	mi.material_override = _material
+					_shader_mat.set_shader_parameter("alpha", 0.35)
+		Kind.HONEY:
+			_build_pool({"liquid": HONEY_COLOR, "rim_color": HONEY_COLOR.darkened(0.3), "alpha": 0.85,
+				"bubbles": 1.0, "ripples": 0.0, "stones": 0.0, "roughness_value": 0.12})
+		Kind.HEAL:
+			_build_pool({"liquid": HEAL_COLOR, "rim_color": Color(0.62, 0.6, 0.66), "alpha": 0.6,
+				"bubbles": 0.0, "ripples": 1.0, "stones": 1.0, "roughness_value": 0.1})
+
+
+## Nube: una esfera achatada con el shader de humo (se abulta y se mueve sola).
+func _build_cloud(color: Color) -> void:
+	_shader_mat = ShaderMaterial.new()
+	_shader_mat.shader = SMOKE_SHADER
+	_shader_mat.set_shader_parameter("tint", color)
+	_shader_mat.set_shader_parameter("puff", radius * 0.09)
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 1.2
+	sphere.radial_segments = 32
+	sphere.rings = 16
+	var mi := MeshInstance3D.new()
+	mi.mesh = sphere
+	mi.material_override = _shader_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position.y = radius * 0.3
 	add_child(mi)
+	# Aparece hinchándose.
+	scale = Vector3.ONE * 0.3
+	create_tween().tween_property(self, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Charco o poza: un plano con el shader de líquido (el borde también lo dibuja el shader).
+func _build_pool(params: Dictionary) -> void:
+	_shader_mat = ShaderMaterial.new()
+	_shader_mat.shader = POOL_SHADER
+	for key: String in params:
+		_shader_mat.set_shader_parameter(key, params[key])
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2.0, 2.0)
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	mi.material_override = _shader_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3(radius, 1.0, radius)
+	mi.position.y = 0.04
+	add_child(mi)
+	# Se extiende desde el centro.
+	scale = Vector3(0.2, 1.0, 0.2)
+	create_tween().tween_property(self, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _exit_tree() -> void:
@@ -76,7 +113,7 @@ func _physics_process(delta: float) -> void:
 		return
 	# Se desvanece en el último segundo.
 	if _time_left < 1.0:
-		_material.albedo_color.a = minf(_material.albedo_color.a, _time_left * 0.9)
+		_shader_mat.set_shader_parameter("fade", maxf(_time_left, 0.0))
 	_tick_left -= delta
 	if _tick_left > 0.0:
 		return

@@ -26,7 +26,8 @@ extends Camera3D
 @export var shake_per_hit := 0.22
 @export var shake_per_damage := 0.008
 
-var _target: Pawtner
+## Lo que sigue: normalmente un Pawtner; de espectador puede ser la planta sembrada.
+var _target: Node3D
 var _focus := Vector3.ZERO
 var _initialized := false
 ## 0..1; el temblor real es su cuadrado, para que los golpes chicos se noten poco.
@@ -45,7 +46,7 @@ func _ready() -> void:
 	_bind(get_node_or_null(target_path) as Pawtner)
 
 
-func set_target(target: Pawtner) -> void:
+func set_target(target: Node3D) -> void:
 	_bind(target)
 	_initialized = false
 
@@ -55,12 +56,14 @@ func add_trauma(amount: float) -> void:
 	_trauma = clampf(_trauma + amount, 0.0, 1.0)
 
 
-func _bind(target: Pawtner) -> void:
-	if _target and is_instance_valid(_target) and _target.damaged.is_connected(_on_target_damaged):
-		_target.damaged.disconnect(_on_target_damaged)
+func _bind(target: Node3D) -> void:
+	var old := _target as Pawtner
+	if old and is_instance_valid(old) and old.damaged.is_connected(_on_target_damaged):
+		old.damaged.disconnect(_on_target_damaged)
 	_target = target
-	if _target:
-		_target.damaged.connect(_on_target_damaged)
+	var pawtner := _target as Pawtner
+	if pawtner:
+		pawtner.damaged.connect(_on_target_damaged)
 
 
 func _on_target_damaged(amount: float, _to_shield: float, _source: Pawtner) -> void:
@@ -75,10 +78,14 @@ func _process(delta: float) -> void:
 		_focus = target_pos
 		_initialized = true
 
-	var lead := _target.aim_point - _target.global_position
-	lead.y = 0.0
-	var limit := max_lead_aiming if _target.is_aiming_fine else max_lead
-	lead = (lead * lead_factor).limit_length(limit)
+	# Adelanta la vista hacia donde apunta el Pawtner (otros objetivos, sin adelanto).
+	var lead := Vector3.ZERO
+	var pawtner := _target as Pawtner
+	if pawtner:
+		lead = pawtner.aim_point - pawtner.global_position
+		lead.y = 0.0
+		var limit := max_lead_aiming if pawtner.is_aiming_fine else max_lead
+		lead = (lead * lead_factor).limit_length(limit)
 
 	var desired := target_pos + lead
 	_focus = _focus.lerp(desired, 1.0 - exp(-follow_sharpness * delta))

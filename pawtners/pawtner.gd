@@ -508,6 +508,11 @@ func _clear_statuses() -> void:
 
 func _die(killer: Pawtner) -> void:
 	Sfx.at("death", global_position, 2.0)
+	# Muerte tierna: se desinfla en una nube de pelusa (sin sangre).
+	var fluff := (character.body_color if character else TEAM_COLORS[team]).lerp(Color.WHITE, 0.4)
+	Fx.burst(global_position + Vector3.UP * 0.7, fluff, {"amount": 26, "radius": 0.4, "speed": Vector2(1.0, 2.5),
+		"gravity": Vector3(0, 0.6, 0), "damping": 1.5, "size": Vector2(0.18, 0.34), "lifetime": 1.1,
+		"color2": Color.WHITE, "team": team})
 	is_alive = false
 	health = 0.0
 	death_position = global_position
