@@ -1,8 +1,12 @@
 class_name HuertoLunar
 extends Node3D
-## Greybox de Huerto Lunar construido desde una cuadrícula de texto (1 celda = 1 m).
+## Huerto Lunar construido desde una cuadrícula de texto (1 celda = 1 m).
 ## Editar LAYOUT y volver a ejecutar: así se itera el mapa tras cada playtest.
+## Aquí salen las colisiones, la visión y la navegación; el arte lo pone
+## HuertoLunarArt sobre la misma cuadrícula (solo visual).
 ## Ver docs/GDD.md, sección «Mapa MVP: Huerto Lunar».
+##
+## Los colores COLOR_* son los del minimapa.
 ##
 ## Leyenda:
 ##   W  valla perimetral (tapa balas y visión)
@@ -21,10 +25,10 @@ const LOW_COVER_HEIGHT := 0.6
 const SOLID_CHARS := "W#:"
 const VISION_BLOCKER_CHARS := "W#"
 
-const COLOR_GROUND := Color(0.96, 0.78, 0.62)
+const COLOR_GROUND := Color(0.66, 0.82, 0.5)
 const COLOR_FENCE := Color(0.72, 0.5, 0.35)
-const COLOR_HIGH := Color(0.62, 0.42, 0.3)
-const COLOR_LOW := Color(0.93, 0.83, 0.5)
+const COLOR_HIGH := Color(0.33, 0.52, 0.3)
+const COLOR_LOW := Color(0.96, 0.83, 0.45)
 const COLOR_SITE := Color(0.78, 0.66, 0.95)
 const COLOR_MID := Color(0.75, 0.9, 0.8)
 const COLOR_DEF := Color(0.55, 0.88, 0.78)
@@ -92,6 +96,8 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	_build()
 	_build_navigation()
+	# Después de la navegación: los caminos de arena siguen las rutas reales.
+	HuertoLunarArt.new().build(self)
 
 
 func cell_to_world(col: int, row: int) -> Vector3:
@@ -250,22 +256,12 @@ func _build() -> void:
 		var list: Array = cells[ch]
 		match ch:
 			"W":
-				_add_blocks(list, FENCE_HEIGHT, COLOR_FENCE, true)
+				_add_blocks(list, FENCE_HEIGHT, true)
 			"#":
-				_add_blocks(list, HIGH_COVER_HEIGHT, COLOR_HIGH, true)
+				_add_blocks(list, HIGH_COVER_HEIGHT, true)
 			":":
-				_add_blocks(list, LOW_COVER_HEIGHT, COLOR_LOW, false)
-			"A", "B":
-				_add_zone(list, COLOR_SITE)
-				zone_centers[ch] = _average(list)
-			"M":
-				_add_zone(list, COLOR_MID)
-				zone_centers[ch] = _average(list)
-			"d":
-				_add_zone(list, COLOR_DEF)
-				zone_centers[ch] = _average(list)
-			"a":
-				_add_zone(list, COLOR_ATK)
+				_add_blocks(list, LOW_COVER_HEIGHT, false)
+			"A", "B", "M", "d", "a":
 				zone_centers[ch] = _average(list)
 			_:
 				push_warning("Huerto Lunar: carácter desconocido '%s'" % ch)
@@ -313,62 +309,24 @@ func _add_ground() -> void:
 	col.shape = shape
 	col.position.y = -0.1
 	body.add_child(col)
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.position.y = -0.1
-	mi.material_override = _material(COLOR_GROUND)
-	body.add_child(mi)
 	add_child(body)
 
 
-func _add_blocks(positions: Array, height: float, color: Color, blocks_vision: bool) -> void:
-	var box := BoxMesh.new()
-	box.size = Vector3(CELL, height, CELL)
+## Colisiones de una clase de bloque (valla o cobertura). Lo visible lo pone HuertoLunarArt.
+func _add_blocks(positions: Array, height: float, blocks_vision: bool) -> void:
 	var shape := BoxShape3D.new()
-	shape.size = box.size
+	shape.size = Vector3(CELL, height, CELL)
 
 	var body := StaticBody3D.new()
 	body.name = "Cover_%s" % ("High" if blocks_vision else "Low")
 	body.collision_layer = Layers.WORLD | (Layers.VISION_BLOCKER if blocks_vision else 0)
 
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for p: Vector3 in positions:
-		var xf := Transform3D(Basis.IDENTITY, p + Vector3(0.0, height * 0.5, 0.0))
-		st.append_from(box, 0, xf)
 		var col := CollisionShape3D.new()
 		col.shape = shape
-		col.transform = xf
+		col.position = p + Vector3(0.0, height * 0.5, 0.0)
 		body.add_child(col)
-
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = _material(color)
-	body.add_child(mi)
 	add_child(body)
-
-
-func _add_zone(positions: Array, color: Color) -> void:
-	var tile := BoxMesh.new()
-	tile.size = Vector3(CELL, 0.02, CELL)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for p: Vector3 in positions:
-		st.append_from(tile, 0, Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.01, 0.0)))
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = _material(color)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-
-
-func _material(color: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.9
-	return mat
 
 
 func _average(positions: Array) -> Vector3:
