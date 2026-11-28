@@ -127,6 +127,8 @@ var _flash_tween: Tween
 ## Mallas que se iluminan con el destello (todo lo visible del personaje menos el anillo).
 var _flash_meshes: Array[MeshInstance3D] = []
 var _anim: AnimationPlayer
+## Animaciones de combate por código (apuntar, disparo, recarga, lanzar, golpe, aturdido).
+var _animator: PawtnerAnimator
 ## Nombre real de cada animación del modelo, por clave ("Idle", "Walk", "Sprint").
 var _anim_names := {}
 
@@ -173,6 +175,8 @@ func clear_armor() -> void:
 func equip(data: WeaponData) -> void:
 	weapon_data = data
 	weapon.setup(self, data)
+	if _animator:
+		_animator.set_weapon(data)
 
 
 func eye_position() -> Vector3:
@@ -572,6 +576,10 @@ func _apply_character_look() -> void:
 		model.name = "Model"
 		_visual.add_child(model)
 		_setup_animations(model)
+		var skeletons := model.find_children("*", "Skeleton3D", true, false)
+		if not skeletons.is_empty():
+			_animator = PawtnerAnimator.new()
+			_animator.attach(self, skeletons[0], model)
 	elif character:
 		var fur := StandardMaterial3D.new()
 		fur.albedo_color = character.body_color

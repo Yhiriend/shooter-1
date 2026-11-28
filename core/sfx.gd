@@ -9,6 +9,10 @@ const POOL_3D := 20
 const POOL_2D := 6
 ## Volumen de la música ambiental (dB).
 const MUSIC_DB := -17.0
+## Música según la fase: tranquila al comprar, con pulso en la acción, tensa con la semilla sembrada.
+enum Music { CALM, ACTION, TENSION }
+const MUSIC_KEYS := {Music.CALM: "music_calm", Music.ACTION: "music_action", Music.TENSION: "music_tension"}
+const MUSIC_FADE := 1.5
 
 ## Sonido de cada habilidad al lanzarse, por efecto.
 const ABILITY_SOUNDS := {
@@ -38,7 +42,11 @@ var _pool_2d: Array[AudioStreamPlayer] = []
 var _next_3d := 0
 var _next_2d := 0
 var _listener: AudioListener3D
+## Dos reproductores para el fundido cruzado entre pistas: _music suena, _music_old se apaga.
 var _music: AudioStreamPlayer
+var _music_old: AudioStreamPlayer
+var _music_mode := Music.CALM
+var _music_tween: Tween
 ## Lo llena el hilo de síntesis; se pasa a `_streams` en el hilo principal.
 var _built := {}
 var _task := -1
@@ -75,12 +83,19 @@ func _ready() -> void:
 	add_child(_listener)
 	_listener.make_current()
 	_music = AudioStreamPlayer.new()
-	_music.volume_db = MUSIC_DB
-	add_child(_music)
+	_music_old = AudioStreamPlayer.new()
+	for player in [_music, _music_old]:
+		player.volume_db = MUSIC_DB
+		add_child(player)
+		# Bucle a mano: el bucle interno de AudioStreamWAV hecho por código cerraba el juego en Android
+		# al volver al inicio (lee más allá del final del búfer).
+		player.finished.connect(player.play)
 	# Sintetizar lleva un momento (más en el móvil): se hace en otro hilo para no frenar el arranque.
 	_task = WorkerThreadPool.add_task(func() -> void:
 		_build_sounds()
-		_built["music"] = _build_music()
+		_built["music_calm"] = _build_music_calm()
+		_built["music_action"] = _build_music_action()
+		_built["music_tension"] = _build_music_tension()
 		_on_built.call_deferred())
 
 
@@ -91,10 +106,7 @@ func _on_built() -> void:
 	for key: String in _built:
 		_streams[key] = _make_stream(_built[key])
 	_built.clear()
-	_music.stream = _streams["music"]
-	# Bucle a mano: el bucle interno de AudioStreamWAV hecho por código cerraba el juego en Android
-	# al volver al inicio (lee más allá del final del búfer).
-	_music.finished.connect(_music.play)
+	_music.stream = _streams[MUSIC_KEYS[_music_mode]]
 	_music.play()
 
 
@@ -126,6 +138,33 @@ static func at(sound: String, pos: Vector3, volume_db := 0.0, pitch_jitter := 0.
 
 
 ## Sonido de interfaz o aviso de partida (igual de fuerte en todas partes).
+## Cambia la música con un fundido cruzado (no hace nada si ya suena esa).
+static func music(mode: Music) -> void:
+	if current:
+		current._switch_music(mode)
+
+
+func _switch_music(mode: Music) -> void:
+	if mode == _music_mode:
+		return
+	_music_mode = mode
+	var key: String = MUSIC_KEYS[mode]
+	if not _streams.has(key):
+		return  # aún se está sintetizando: _on_built arranca con la pista elegida
+	var old := _music
+	_music = _music_old
+	_music_old = old
+	_music.stream = _streams[key]
+	_music.volume_db = -60.0
+	_music.play()
+	if _music_tween:
+		_music_tween.kill()
+	_music_tween = create_tween().set_parallel(true)
+	_music_tween.tween_property(_music, "volume_db", MUSIC_DB, MUSIC_FADE)
+	_music_tween.tween_property(_music_old, "volume_db", -60.0, MUSIC_FADE)
+	_music_tween.chain().tween_callback(_music_old.stop)
+
+
 static func ui(sound: String, volume_db := 0.0) -> void:
 	if current == null or not current._streams.has(sound):
 		return
@@ -288,24 +327,76 @@ func _build_sounds() -> void:
 	_built["click"] = _wav(b)
 
 
-## Música ambiental en bucle: acordes suaves (Do maj7 → La m7 → Fa maj7 → Sol), 12 s.
-func _build_music() -> PackedByteArray:
+## Acordes de la música tranquila y de la de acción (Do maj7 → La m7 → Fa maj7 → Sol).
+const CHORDS_MAJOR := [
+	[130.81, 196.0, 246.94, 329.63],
+	[110.0, 164.81, 196.0, 261.63],
+	[87.31, 174.61, 220.0, 329.63],
+	[98.0, 146.83, 196.0, 293.66],
+]
+## Tensión (La m → Fa → Re m → Mi): menor y con la dominante al final.
+const CHORDS_MINOR := [
+	[110.0, 164.81, 220.0, 261.63],
+	[87.31, 174.61, 220.0, 261.63],
+	[73.42, 146.83, 220.0, 293.66],
+	[82.41, 164.81, 207.65, 246.94],
+]
+
+
+## Compra: acordes suaves con una campanita por acorde, 12 s.
+func _build_music_calm() -> PackedByteArray:
 	var chord_time := 3.0
-	var chords := [
-		[130.81, 196.0, 246.94, 329.63],
-		[110.0, 164.81, 196.0, 261.63],
-		[87.31, 174.61, 220.0, 329.63],
-		[98.0, 146.83, 196.0, 293.66],
-	]
-	var b := _buf(chord_time * chords.size())
-	for i in chords.size():
-		for f: float in chords[i]:
-			# Cada acorde entra y sale suave y se solapa un poco con el siguiente: el bucle no salta.
-			_pad(b, i * chord_time, chord_time, f, 0.07)
-		# Una notita de "campanita" por acorde, para que no sea un zumbido.
-		var top: float = chords[i][3] * 2.0
+	var b := _buf(chord_time * CHORDS_MAJOR.size())
+	_chord_pads(b, CHORDS_MAJOR, chord_time, 0.07)
+	for i in CHORDS_MAJOR.size():
+		var top: float = CHORDS_MAJOR[i][3] * 2.0
 		_tone(b, i * chord_time + 1.0, 1.6, top, top, 0.05, "sine", 0.01, 2.0)
 	return _wav(b)
+
+
+## Acción: los mismos acordes más bajos, un bajo en corcheas y platillos suaves (100 bpm).
+func _build_music_action() -> PackedByteArray:
+	var chord_time := 2.4  # 4 tiempos a 100 bpm
+	var b := _buf(chord_time * CHORDS_MAJOR.size())
+	_chord_pads(b, CHORDS_MAJOR, chord_time, 0.05)
+	var eighth := chord_time / 8.0
+	for i in CHORDS_MAJOR.size():
+		var root: float = CHORDS_MAJOR[i][0] * 0.5
+		for k in 8:
+			var t := i * chord_time + k * eighth
+			var f := root * (1.5 if k % 4 == 3 else 1.0)
+			_tone(b, t, eighth * 0.9, f, f, 0.16, "tri", 0.005, 1.5)
+			_noise(b, t, 0.05, 0.05 if k % 2 == 1 else 0.025, 0.9, 3.0)
+	return _wav(b)
+
+
+## Semilla sembrada: menor, bajo más rápido (130 bpm), bombo como latido y arpegio arriba.
+func _build_music_tension() -> PackedByteArray:
+	var chord_time := 60.0 / 130.0 * 4.0
+	var b := _buf(chord_time * CHORDS_MINOR.size())
+	_chord_pads(b, CHORDS_MINOR, chord_time, 0.045)
+	var eighth := chord_time / 8.0
+	for i in CHORDS_MINOR.size():
+		var chord: Array = CHORDS_MINOR[i]
+		var root: float = chord[0] * 0.5
+		for k in 8:
+			var t := i * chord_time + k * eighth
+			_tone(b, t, eighth * 0.8, root, root, 0.17, "square", 0.003, 2.0)
+			# Latido: bombo en 1 y 1-y (dos golpes seguidos).
+			if k == 0 or k == 1 or k == 4 or k == 5:
+				var kick_amp := 0.32 if k % 4 == 0 else 0.2
+				_tone(b, t, 0.14, 120.0, 45.0, kick_amp, "sine", 0.002, 2.5)
+			_noise(b, t, 0.04, 0.04, 0.95, 3.0)
+			var note: float = chord[(k % 3) + 1] * 2.0
+			_tone(b, t, eighth * 0.7, note, note, 0.035, "sine", 0.004, 2.2)
+	return _wav(b)
+
+
+## Una nota larga y suave por cada nota de cada acorde (se solapan en el cambio: el bucle no salta).
+func _chord_pads(b: PackedFloat32Array, chords: Array, chord_time: float, amp: float) -> void:
+	for i in chords.size():
+		for f: float in chords[i]:
+			_pad(b, i * chord_time, chord_time, f, amp)
 
 
 # --- Síntesis ---

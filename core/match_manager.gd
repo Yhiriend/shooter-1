@@ -377,6 +377,13 @@ func _set_phase(new_phase: Phase, duration: float) -> void:
 		p.frozen = freeze
 		p.setup_lock = setup
 	_map.set_barriers_active(setup)
+	match new_phase:
+		Phase.ACTION:
+			Sfx.music(Sfx.Music.ACTION)
+		Phase.PLANTED:
+			Sfx.music(Sfx.Music.TENSION)
+		_:
+			Sfx.music(Sfx.Music.CALM)
 
 
 func _physics_process(delta: float) -> void:
