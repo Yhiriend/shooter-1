@@ -1,7 +1,7 @@
 class_name SettingsPanel
 extends Control
-## Ajustes del jugador: dificultad de los rivales, contador de FPS y ping, y volúmenes de
-## música y efectos. Se abre desde el menú principal y desde la pausa; guarda al cambiar.
+## Ajustes del jugador: dificultad de los rivales, calidad gráfica, límite de FPS, contador
+## de FPS y ping, y volúmenes de música y efectos. Se abre desde el menú principal y desde la pausa; guarda al cambiar.
 
 signal closed
 
@@ -15,7 +15,9 @@ const TEXT_DIM := Color(0.75, 0.71, 0.85)
 var in_match := false
 
 var _difficulty_buttons: Array[Button] = []
+var _quality_buttons: Array[Button] = []
 var _stats_button: Button
+var _fps_button: Button
 
 
 func _ready() -> void:
@@ -29,7 +31,7 @@ func _ready() -> void:
 
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 14)
+	column.add_theme_constant_override("separation", 10)
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(column)
 	column.add_child(EndScreen._label("Ajustes", 44))
@@ -51,13 +53,30 @@ func _ready() -> void:
 		note += " El cambio se aplica en la próxima partida."
 	column.add_child(EndScreen._label(note, 17, TEXT_DIM))
 
-	# Contador de rendimiento.
-	var center := CenterContainer.new()
+	# Calidad gráfica (Auto la mide el dispositivo en la pantalla de carga).
+	column.add_child(EndScreen._label("Calidad gráfica", 24, ACCENT))
+	var qrow := HBoxContainer.new()
+	qrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	qrow.add_theme_constant_override("separation", 12)
+	column.add_child(qrow)
+	for i in Settings.QUALITY_NAMES.size():
+		var b := EndScreen._button(Settings.QUALITY_NAMES[i], _set_quality.bind(i))
+		b.custom_minimum_size = Vector2(170 if i > 0 else 210, 56)
+		b.add_theme_font_size_override("font_size", 22)
+		qrow.add_child(b)
+		_quality_buttons.append(b)
+
+	# Límite de FPS y contador de rendimiento, lado a lado.
+	var toggles := HBoxContainer.new()
+	toggles.alignment = BoxContainer.ALIGNMENT_CENTER
+	toggles.add_theme_constant_override("separation", 16)
+	column.add_child(toggles)
+	_fps_button = EndScreen._button("", _toggle_fps_limit)
 	_stats_button = EndScreen._button("", _toggle_stats)
-	_stats_button.custom_minimum_size = Vector2(420, 60)
-	_stats_button.add_theme_font_size_override("font_size", 22)
-	center.add_child(_stats_button)
-	column.add_child(center)
+	for b: Button in [_fps_button, _stats_button]:
+		b.custom_minimum_size = Vector2(340, 56)
+		b.add_theme_font_size_override("font_size", 21)
+		toggles.add_child(b)
 
 	# Volúmenes.
 	column.add_child(_slider_row("Música", Settings.music_volume, func(v: float) -> void:
@@ -108,6 +127,24 @@ func _set_difficulty(index: int) -> void:
 	_refresh()
 
 
+func _set_quality(index: int) -> void:
+	Settings.quality = index as Settings.Quality
+	Settings.save()
+	if in_match:
+		# En plena partida se aplica al momento (la medición de Auto es la última guardada).
+		var vp := get_viewport()
+		var sun := get_tree().current_scene.get_node_or_null("Sun") as DirectionalLight3D
+		Settings.apply_quality(vp, sun)
+	_refresh()
+
+
+func _toggle_fps_limit() -> void:
+	Settings.limit_fps = not Settings.limit_fps
+	Settings.apply_fps_limit()
+	Settings.save()
+	_refresh()
+
+
 func _toggle_stats() -> void:
 	Settings.show_stats = not Settings.show_stats
 	Settings.save()
@@ -117,6 +154,11 @@ func _toggle_stats() -> void:
 func _refresh() -> void:
 	for i in _difficulty_buttons.size():
 		_paint(_difficulty_buttons[i], i == Settings.difficulty)
+	for i in _quality_buttons.size():
+		_paint(_quality_buttons[i], i == Settings.quality)
+	_quality_buttons[0].text = "Auto (%s)" % Settings.QUALITY_NAMES[Settings.auto_quality]
+	_fps_button.text = "Máximo 60 FPS:  %s" % ("Sí" if Settings.limit_fps else "No")
+	_paint(_fps_button, Settings.limit_fps)
 	_stats_button.text = "Mostrar FPS y ping:  %s" % ("Sí" if Settings.show_stats else "No")
 	_paint(_stats_button, Settings.show_stats)
 

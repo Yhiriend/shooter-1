@@ -510,7 +510,7 @@ func _clear_statuses() -> void:
 		_visual.position.y = 0.0
 
 
-func _die(killer: Pawtner) -> void:
+func _prof_die(killer: Pawtner) -> void:
 	Sfx.at("death", global_position, 2.0)
 	# Muerte tierna: se desinfla en una nube de pelusa (sin sangre).
 	var fluff := (character.body_color if character else TEAM_COLORS[team]).lerp(Color.WHITE, 0.4)
@@ -615,3 +615,9 @@ func _physics_process(delta: float) -> void:
 	Prof.begin(&"pawtners")
 	_prof_physics_process(delta)
 	Prof.end(&"pawtners")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _die(killer: Pawtner) -> void:
+	Prof.begin(&"pawtner.die")
+	_prof_die(killer)
+	Prof.end(&"pawtner.die")

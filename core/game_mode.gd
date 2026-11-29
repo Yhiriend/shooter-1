@@ -5,6 +5,13 @@ extends RefCounted
 
 const MENU_SCENE := "res://ui/main_menu.tscn"
 const MATCH_SCENE := "res://maps/huerto_lunar.tscn"
+const LOADING_SCENE := "res://ui/loading_screen.tscn"
+
+## Progreso ya mostrado por la pantalla de carga (el ensayo de la partida sigue desde ahí).
+static var loading_progress := 0.0
+## El ensayo de precalentamiento ya se hizo en esta sesión (Revancha y Cambiar Pawtner no
+## lo repiten: lo compilado sigue listo).
+static var warmed_up := false
 const SETTINGS_PATH := "user://practice.cfg"
 
 ## Sala de pruebas: reaparición a los 2 s, recursos infinitos y bots configurables.
@@ -46,12 +53,14 @@ static func parse_autoplay_args() -> bool:
 	return autoplay_matches > 0
 
 
+## Pasa por la pantalla de carga (carga en hilos + ensayo de precalentamiento en la partida).
 static func start_match(tree: SceneTree, is_practice: bool) -> void:
 	practice = is_practice
 	if is_practice:
 		load_practice_settings()
 	tree.paused = false
-	tree.change_scene_to_file(MATCH_SCENE)
+	loading_progress = 0.0
+	tree.change_scene_to_file(LOADING_SCENE)
 
 
 static func go_to_menu(tree: SceneTree) -> void:

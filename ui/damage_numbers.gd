@@ -8,6 +8,8 @@ extends Control
 static var current: DamageNumbers
 
 const LIFETIME := 0.85
+## Tamaño fijo con el que se rasteriza la letra (el rebote escala con una transformación).
+const FONT_SIZE := 40
 ## Impactos a la misma víctima dentro de esta ventana suman al mismo número.
 const MERGE_WINDOW := 0.12
 ## Por encima de la barra de vida y el nombre (HealthOverlay.OVERHEAD_HEIGHT).
@@ -85,7 +87,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _draw() -> void:
+func _prof_draw() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -104,13 +106,23 @@ func _draw() -> void:
 			var k := age / POP_TIME
 			pop = lerpf(POP_SCALE, 1.0, k) + sin(k * PI) * 0.15
 		var amount: float = e["amount"]
-		var base := 22 if e["color"] == COLOR_ON_ALLY else clampi(24 + int(amount * 0.3), 24, 44)
-		var font_size := maxi(int(base * pop), 8)
+		var base := 22.0 if e["color"] == COLOR_ON_ALLY else clampf(24.0 + amount * 0.3, 24.0, 44.0)
 		var color: Color = COLOR_SHIELD if e["shield_only"] else e["color"]
 		color.a = clampf((LIFETIME - age) / FADE_TIME, 0.0, 1.0)
 		var outline := Color(COLOR_OUTLINE, color.a)
 		var text := str(roundi(amount))
-		var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var at := screen - Vector2(w * 0.5, 0.0)
-		draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 7, outline)
-		draw_string(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+		# Siempre al mismo tamaño de letra y escalado con una transformación: cambiar el tamaño
+		# en cada cuadro del rebote obligaba a rasterizar los glifos de nuevo (tirones).
+		var s := base * pop / FONT_SIZE
+		var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
+		draw_set_transform(screen, 0.0, Vector2(s, s))
+		var at := Vector2(-w * 0.5, 0.0)
+		draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, 7, outline)
+		draw_string(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, color)
+	draw_set_transform(Vector2.ZERO)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _draw() -> void:
+	Prof.begin(&"ui.damage_numbers")
+	_prof_draw()
+	Prof.end(&"ui.damage_numbers")

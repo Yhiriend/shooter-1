@@ -5,6 +5,9 @@ extends Node
 ## Para cambiar un sonido, editar su receta en `_build_sounds`. Ver docs/GDD.md, «Dirección de arte y audio».
 
 const RATE := 22050
+## Caché en disco de los sonidos sintetizados (ver _load_cache). Súbelo al cambiar una receta.
+const CACHE_PATH := "user://sfx_cache.bin"
+const CACHE_VERSION := 1
 const POOL_3D := 20
 const POOL_2D := 6
 ## Volumen de la música ambiental (dB).
@@ -35,6 +38,10 @@ const ABILITY_SOUNDS := {
 }
 
 static var current: Sfx
+## Silencio temporal (el ensayo de la pantalla de carga no debe oirse).
+static var muted := false
+## Sonidos ya sintetizados en esta sesión (nombre -> datos PCM): sobrevive al cambio de escena.
+static var _session_cache := {}
 
 var _streams := {}
 var _pool_3d: Array[AudioStreamPlayer3D] = []
@@ -94,13 +101,53 @@ func _ready() -> void:
 		# Bucle a mano: el bucle interno de AudioStreamWAV hecho por código cerraba el juego en Android
 		# al volver al inicio (lee más allá del final del búfer).
 		player.finished.connect(player.play)
-	# Sintetizar lleva un momento (más en el móvil): se hace en otro hilo para no frenar el arranque.
+	# Sintetizar lleva varios segundos (más en el móvil): se hace una sola vez y se guarda.
+	# 1) Ya sintetizado en esta sesión (revancha, volver desde el menú): al instante.
+	if not _session_cache.is_empty():
+		_built = _session_cache.duplicate()
+		_on_built.call_deferred()
+		return
+	# 2) Guardado en el dispositivo de una vez anterior: se lee en milisegundos.
+	var cached := _load_cache()
+	if not cached.is_empty():
+		_session_cache = cached
+		_built = cached.duplicate()
+		_on_built.call_deferred()
+		return
+	# 3) Primera vez: se sintetiza en otro hilo y se guarda para las siguientes.
 	_task = WorkerThreadPool.add_task(func() -> void:
 		_build_sounds()
 		_built["music_calm"] = _build_music_calm()
 		_built["music_action"] = _build_music_action()
 		_built["music_tension"] = _build_music_tension()
+		_session_cache = _built.duplicate()
+		_save_cache(_session_cache)
 		_on_built.call_deferred())
+
+
+## Caché de sonidos sintetizados en el dispositivo. Si cambia una receta, sube CACHE_VERSION
+## para que se vuelva a sintetizar.
+static func _load_cache() -> Dictionary:
+	if not FileAccess.file_exists(CACHE_PATH):
+		return {}
+	var f := FileAccess.open(CACHE_PATH, FileAccess.READ)
+	if f == null:
+		return {}
+	var data: Variant = f.get_var()
+	if not data is Dictionary or data.get("version", -1) != CACHE_VERSION or data.get("rate", 0) != RATE:
+		return {}
+	return data.get("sounds", {})
+
+
+static func _save_cache(sounds: Dictionary) -> void:
+	var f := FileAccess.open(CACHE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_var({"version": CACHE_VERSION, "rate": RATE, "sounds": sounds})
+
+
+## true cuando ya se sintetizaron todos los sonidos y la música (la carga lo espera).
+func is_ready() -> bool:
+	return _task < 0 and not _streams.is_empty()
 
 
 func _on_built() -> void:
@@ -130,7 +177,7 @@ func _prof_process(_delta: float) -> void:
 
 ## Sonido en el mundo (se oye más fuerte cerca y hacia su lado).
 static func at(sound: String, pos: Vector3, volume_db := 0.0, pitch_jitter := 0.06) -> void:
-	if current == null or not current._streams.has(sound):
+	if muted or current == null or not current._streams.has(sound):
 		return
 	var p := current._pool_3d[current._next_3d]
 	current._next_3d = (current._next_3d + 1) % POOL_3D
@@ -170,7 +217,7 @@ func _switch_music(mode: Music) -> void:
 
 
 static func ui(sound: String, volume_db := 0.0) -> void:
-	if current == null or not current._streams.has(sound):
+	if muted or current == null or not current._streams.has(sound):
 		return
 	var p := current._pool_2d[current._next_2d]
 	current._next_2d = (current._next_2d + 1) % POOL_2D

@@ -165,9 +165,50 @@ func _ready() -> void:
 	stats.name = "StatsOverlay"
 	add_child(stats)
 
+	await _prepare()
 	var picked := await _pick_character(hud)
 	_spawn_teams(picked)
 	_start_match()
+
+
+## Termina la carga tapada por la vista de carga: la primera vez en la sesión hace el ensayo
+## de precalentamiento (Warmup: compila shaders y efectos y mide el dispositivo); las
+## siguientes solo espera a que estén los sonidos. Después aplica la calidad gráfica.
+func _prepare() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "Loading"
+	layer.layer = 100
+	add_child(layer)
+	var view := LoadingView.new()
+	layer.add_child(view)
+	var base := GameMode.loading_progress
+	view.set_progress(base, "Preparando la partida…")
+	var touch := get_node(touch_controls_path) as TouchControls
+	touch.visible = false
+	var sun := _map.get_node_or_null("Sun") as DirectionalLight3D
+	if not GameMode.warmed_up:
+		# El ensayo y la medición se hacen siempre en calidad Alta (el peor caso); la calidad
+		# real se aplica al terminar. El sol de la escena ya viene con la sombra de Alta.
+		get_viewport().scaling_3d_scale = 1.0
+		var warmup := Warmup.new()
+		warmup.name = "Warmup"
+		add_child(warmup)
+		warmup.progress.connect(func(r: float, s: String) -> void: view.set_progress(base + (1.0 - base) * r, s))
+		await warmup.run(_map, _camera, seed)
+		if DisplayServer.get_name() != "headless":
+			var chosen := Settings.choose_auto_quality(warmup.frame_ms) if Settings.quality == Settings.Quality.AUTO \
+				else Settings.effective_quality()
+			print("Calidad: %s (Ajustes: %s)" % [Settings.QUALITY_NAMES[chosen], Settings.QUALITY_NAMES[Settings.quality]])
+		warmup.queue_free()
+		GameMode.warmed_up = true
+	else:
+		while Sfx.current and not Sfx.current.is_ready():
+			await get_tree().process_frame
+	Settings.apply_quality(get_viewport(), sun)
+	view.set_progress(1.0, "¡Listo!")
+	await get_tree().create_timer(0.25).timeout
+	touch.visible = touch.force_visible or DisplayServer.is_touchscreen_available()
+	layer.queue_free()
 
 
 ## Muestra la selección de personaje (o elige al azar sin pantalla, en pruebas).
@@ -299,7 +340,7 @@ func _reset_loadouts(keep_ult := false) -> void:
 		p.kit.reset_match(keep_ult)
 
 
-func _start_round() -> void:
+func _prof_start_round() -> void:
 	round_number += 1
 	if round_number == 1:
 		_reset_loadouts()
@@ -543,7 +584,7 @@ func _retarget_attack(site: String) -> void:
 			bot.goal_zones = PackedStringArray([site])
 
 
-func _end_round(winner: int, reason: String) -> void:
+func _prof_end_round(winner: int, reason: String) -> void:
 	if phase in [Phase.ROUND_END, Phase.MATCH_END]:
 		return
 	score[winner] += 1
@@ -712,7 +753,7 @@ func _remove_plush(plush: Plush) -> void:
 
 # --- Muertes ---
 
-func _on_pawtner_died(victim: Pawtner, killer: Pawtner) -> void:
+func _prof_on_pawtner_died(victim: Pawtner, killer: Pawtner) -> void:
 	if killer and killer.team != victim.team:
 		economy.add(killer, Economy.KILL_REWARD)
 		killer.kit.on_kill()
@@ -885,3 +926,21 @@ func _physics_process(delta: float) -> void:
 	Prof.begin(&"match")
 	_prof_physics_process(delta)
 	Prof.end(&"match")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _start_round() -> void:
+	Prof.begin(&"match.start_round")
+	_prof_start_round()
+	Prof.end(&"match.start_round")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _end_round(winner: int, reason: String) -> void:
+	Prof.begin(&"match.end_round")
+	_prof_end_round(winner, reason)
+	Prof.end(&"match.end_round")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _on_pawtner_died(victim: Pawtner, killer: Pawtner) -> void:
+	Prof.begin(&"match.death")
+	_prof_on_pawtner_died(victim, killer)
+	Prof.end(&"match.death")

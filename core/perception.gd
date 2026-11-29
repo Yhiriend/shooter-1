@@ -16,6 +16,9 @@ static var current: Perception
 @export var fog_color := Color(0.1, 0.08, 0.2, 0.6)
 
 var local_team := 0
+## Todo visible para el jugador local, a pesar de la niebla: lo usa el ensayo de la
+## pantalla de carga para que se dibujen (y compilen) los efectos de ambos equipos.
+var reveal_all := false
 var pawtners: Array[Pawtner] = []
 
 var _map: HuertoLunar
@@ -226,7 +229,7 @@ func can_pawtner_see_point(viewer: Pawtner, point: Vector3) -> bool:
 
 
 func is_point_visible_to_local(point: Vector3) -> bool:
-	if _map == null:
+	if _map == null or reveal_all:
 		return true
 	var cell := _map.world_to_cell(point)
 	if not _map.is_cell_inside(cell):

@@ -7,16 +7,9 @@ extends Control
 
 const TITLE_SIZE := 30
 const SECTION_SIZE := 22
-const CARD_SIZE := 19
-const CARD_MIN := Vector2(300, 100)
 
 const PANEL_COLOR := Color(0.16, 0.12, 0.24, 0.98)
-const CARD_COLOR := Color(0.28, 0.22, 0.40)
-const CARD_HOVER := Color(0.36, 0.28, 0.50)
-const CARD_DIM := Color(0.20, 0.17, 0.26)
-const CARD_BOUGHT := Color(0.42, 0.28, 0.58)
 const ACCENT := Color(0.78, 0.55, 1.0)
-const EQUIPPED_BORDER := Color(0.85, 0.85, 0.95)
 const TEXT_DIM := Color(0.75, 0.72, 0.82)
 
 var touch_controls: TouchControls
@@ -25,14 +18,16 @@ var _panel: PanelContainer
 var _title: Label
 var _credits_label: Label
 var _spent_label: Label
-var _weapon_cards: Array[Button] = []
+var _weapon_cards: Array[ShopCard] = []
 ## Índice 0 = «Sin escudo»; 1.. = Economy.SHIELDS.
-var _shield_cards: Array[Button] = []
+var _shield_cards: Array[ShopCard] = []
 var _toggle: Button
+## Hay cambios tuyos (croquetas, compras) sin reflejar en la tienda.
+var _dirty := false
 var _abilities_row: HBoxContainer
 ## Ranuras de habilidad comprables, en el mismo orden que _ability_cards.
 var _ability_slots: Array[String] = []
-var _ability_cards: Array[Button] = []
+var _ability_cards: Array[ShopCard] = []
 
 
 func _ready() -> void:
@@ -43,8 +38,17 @@ func _ready() -> void:
 	var m := MatchManager.current
 	if m:
 		m.buy_phase_started.connect(func() -> void: _set_open(true))
-		m.economy.credits_changed.connect(func(_p: Pawtner, _c: int) -> void: _refresh())
-		m.economy.purchases_changed.connect(func(_p: Pawtner) -> void: _refresh())
+		# Solo marca la tienda como desactualizada si el cambio es tuyo; se rehace una vez por
+		# cuadro y solo si está abierta (antes se rehacía entera con cada croqueta de cualquier
+		# Pawtner, también cerrada: tirones al empezar y terminar cada ronda).
+		m.economy.credits_changed.connect(func(p: Pawtner, _c: int) -> void: _mark_dirty(p))
+		m.economy.purchases_changed.connect(func(p: Pawtner) -> void: _mark_dirty(p))
+
+
+func _mark_dirty(p: Pawtner) -> void:
+	var m := MatchManager.current
+	if m and p == m.player:
+		_dirty = true
 
 
 func _process(_delta: float) -> void:
@@ -60,6 +64,8 @@ func _process(_delta: float) -> void:
 			else "Tienda  ·  %d s" % ceili(m.time_left)
 	if buying and Input.is_action_just_pressed("shop"):
 		_set_open(not _panel.visible)
+	if _dirty and _panel.visible:
+		_refresh()
 
 
 func _set_open(open: bool) -> void:
@@ -108,19 +114,27 @@ func _build() -> void:
 		weapons_row.add_child(card)
 		_weapon_cards.append(card)
 
-	column.add_child(_label("ESCUDO  (vida extra y menos daño mientras dure)", SECTION_SIZE, ACCENT))
+	# Escudo y habilidades lado a lado, para que la tienda quepa en pantallas apaisadas.
+	var lower := HBoxContainer.new()
+	lower.add_theme_constant_override("separation", 28)
+	column.add_child(lower)
+	var shields_col := VBoxContainer.new()
+	lower.add_child(shields_col)
+	shields_col.add_child(_label("ESCUDO", SECTION_SIZE, ACCENT))
 	var shields_row := HBoxContainer.new()
 	shields_row.add_theme_constant_override("separation", 10)
-	column.add_child(shields_row)
+	shields_col.add_child(shields_row)
 	for i in Economy.SHIELDS.size() + 1:
 		var card := _card(_on_shield_pressed.bind(i - 1))
 		shields_row.add_child(card)
 		_shield_cards.append(card)
 
-	column.add_child(_label("HABILIDADES  (las cargas que no uses se guardan)", SECTION_SIZE, ACCENT))
+	var abilities_col := VBoxContainer.new()
+	lower.add_child(abilities_col)
+	abilities_col.add_child(_label("HABILIDADES", SECTION_SIZE, ACCENT))
 	_abilities_row = HBoxContainer.new()
 	_abilities_row.add_theme_constant_override("separation", 10)
-	column.add_child(_abilities_row)
+	abilities_col.add_child(_abilities_row)
 
 	var done := Button.new()
 	done.text = "Listo"
@@ -145,11 +159,8 @@ func _build() -> void:
 	_toggle.position = Vector2(108, 20)
 
 
-func _card(callback: Callable) -> Button:
-	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = CARD_MIN
-	b.add_theme_font_size_override("font_size", CARD_SIZE)
+func _card(callback: Callable) -> ShopCard:
+	var b := ShopCard.new()
 	b.pressed.connect(callback)
 	return b
 
@@ -165,6 +176,7 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 # --- Estado ---
 
 func _refresh() -> void:
+	_dirty = false
 	var m := MatchManager.current
 	if m == null or m.player == null:
 		return
@@ -181,30 +193,36 @@ func _refresh() -> void:
 		var bought := eco.bought_weapon(p) == data
 		var equipped := p.weapon.data == data
 		var affordable := data == start_weapon or eco.can_afford_swap(p, "weapon", data.price)
-		var stats := _weapon_stats(data)
-		var status := "Comprada  ·  tocar para devolver" if bought \
-			else ("Equipada" if equipped else ("Gratis" if data.price == 0 else "%d croquetas" % data.price))
-		_style_card(_weapon_cards[i], "%s\n%s\n%s" % [data.display_name, stats, status],
-			bought, equipped and not bought, not affordable and not equipped)
+		(_weapon_cards[i] as ShopCard).configure({
+			"name": data.display_name, "item": data.sound, "price": data.price,
+			"damage": _weapon_damage(data), "reach": data.max_range / 10.0,
+			"bought": bought, "equipped": equipped and not bought,
+			"unaffordable": not affordable and not equipped,
+		})
 
 	_refresh_abilities(p, eco)
 
 	var bought_shield := eco.bought_shield(p)
 	# «Sin escudo»: solo se puede elegir devolviendo el escudo comprado en esta ronda.
 	var none_equipped := p.armor_index == -1
-	_style_card(_shield_cards[0], "Sin escudo\nSolo tu vida (100)\n%s" % ("Equipado" if none_equipped else "Devolver escudo"),
-		false, none_equipped, not none_equipped and bought_shield == -1)
+	(_shield_cards[0] as ShopCard).configure({
+		"name": "Sin escudo", "item": "shield_none", "price": 0, "extra": "+0",
+		"bought": false, "equipped": none_equipped,
+		"unaffordable": not none_equipped and bought_shield == -1,
+	})
 	for i in Economy.SHIELDS.size():
 		var item: Dictionary = Economy.SHIELDS[i]
 		var price: int = item["price"]
 		var bought := bought_shield == i
 		var equipped := p.armor_index == i
 		var affordable := eco.can_afford_swap(p, "shield", price)
-		var stats := "+%d vida  ·  -%d %% daño" % [int(item["amount"]), roundi(float(item["reduction"]) * 100.0)]
-		var status := "Comprado  ·  tocar para devolver" if bought \
-			else ("Equipado (%d)" % ceili(p.shield) if equipped else "%d croquetas" % price)
-		_style_card(_shield_cards[i + 1], "%s\n%s\n%s" % [item["name"], stats, status],
-			bought, equipped and not bought, not affordable and not equipped)
+		(_shield_cards[i + 1] as ShopCard).configure({
+			"name": "%s: +%d vida, -%d %% daño" % [item["name"], int(item["amount"]), roundi(float(item["reduction"]) * 100.0)],
+			"item": "shield_light" if i == 0 else "shield_heavy", "price": price,
+			"extra": "+%d" % (ceili(p.shield) if equipped else int(item["amount"])),
+			"bought": bought, "equipped": equipped and not bought,
+			"unaffordable": not affordable and not equipped,
+		})
 
 
 func _refresh_abilities(p: Pawtner, eco: Economy) -> void:
@@ -221,16 +239,12 @@ func _refresh_abilities(p: Pawtner, eco: Economy) -> void:
 		var charges: int = p.kit.charges.get(slot, 0)
 		var bought := eco.bought_ability_count(p, slot)
 		var full := charges >= a.max_charges
-		var status: String
-		if full and bought > 0:
-			status = "Comprada x%d  ·  tocar para devolver" % bought
-		elif full:
-			status = "Completa"
-		else:
-			status = "%d croquetas" % a.price
-		var label := "%s  ·  %s\nCargas %d/%d\n%s" % [slot, a.display_name, charges, a.max_charges, status]
-		_style_card(_ability_cards[i], label, bought > 0, full and bought == 0,
-			not full and not eco.can_afford(p, a.price))
+		(_ability_cards[i] as ShopCard).configure({
+			"name": a.display_name, "effect": a.effect, "slot": slot, "price": a.price,
+			"charges": charges, "max_charges": a.max_charges,
+			"bought": bought > 0, "equipped": full and bought == 0,
+			"unaffordable": not full and not eco.can_afford(p, a.price),
+		})
 
 
 func _on_ability_pressed(slot: String) -> void:
@@ -247,23 +261,10 @@ func _on_ability_pressed(slot: String) -> void:
 	_refresh()
 
 
-func _weapon_stats(data: WeaponData) -> String:
-	var damage := "%d×%d daño" % [data.pellets, int(data.damage)] if data.pellets > 1 else "%d daño" % int(data.damage)
-	var bullets := "1 bala" if data.magazine == 1 else "%d balas" % data.magazine
-	return "%s  ·  %s  ·  %s m" % [damage, bullets, str(snappedf(data.max_range, 0.5))]
-
-
-func _style_card(card: Button, text: String, bought: bool, equipped: bool, unaffordable: bool) -> void:
-	card.text = text
-	card.disabled = unaffordable
-	var base := CARD_BOUGHT if bought else CARD_COLOR
-	var border := ACCENT if bought else (EQUIPPED_BORDER if equipped else Color.TRANSPARENT)
-	var width := 4 if bought or equipped else 0
-	card.add_theme_stylebox_override("normal", _box(base, 16, border, width))
-	card.add_theme_stylebox_override("hover", _box(base.lightened(0.08) if bought else CARD_HOVER, 16, border, width))
-	card.add_theme_stylebox_override("pressed", _box(CARD_HOVER.lightened(0.1), 16, border, width))
-	card.add_theme_stylebox_override("disabled", _box(CARD_DIM, 16))
-	card.add_theme_color_override("font_disabled_color", TEXT_DIM.darkened(0.3))
+## Daño por disparo para la barrita de la tarjeta (0..1): 100 = mata de un disparo. Con raíz
+## para que la pistola (10) no quede invisible al lado de la escopeta (6 × 17).
+func _weapon_damage(data: WeaponData) -> float:
+	return sqrt(clampf(data.damage * data.pellets / 100.0, 0.0, 1.0))
 
 
 # --- Acciones ---

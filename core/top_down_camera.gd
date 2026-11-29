@@ -57,8 +57,9 @@ func add_trauma(amount: float) -> void:
 
 
 func _bind(target: Node3D) -> void:
-	var old := _target as Pawtner
-	if old and is_instance_valid(old) and old.damaged.is_connected(_on_target_damaged):
+	# Comprobar antes de convertir: el objetivo anterior pudo haberse borrado.
+	var old := _target as Pawtner if is_instance_valid(_target) else null
+	if old and old.damaged.is_connected(_on_target_damaged):
 		old.damaged.disconnect(_on_target_damaged)
 	_target = target
 	var pawtner := _target as Pawtner

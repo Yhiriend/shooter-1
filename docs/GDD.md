@@ -557,7 +557,15 @@ Hecho de rendimiento e IA (29 de noviembre de 2026):
 - [x] Resultado en el POCO: 81 → 85,5 FPS de media, mínimo 35 → 68, física 12–18 → 5–9 ms por paso
 - [x] IA que no se traba: rodea a los Pawtners que le tapan el paso; si se traba, recalcula tratando sus celdas como bloqueadas (y lo recuerda unos segundos) o da un paso al costado
 - [x] IA menos «programática»: trayectos en línea recta cuando hay paso libre (no en escalera), giros en curva, reacción con variación, pasitos laterales entre ráfagas y, al esperar, mira hacia distintos lados y hacia el último ruido
-- [ ] Quitar los tirones puntuales (40–50 ms) del primer combate y de los cambios de ronda (precompilar shaders y efectos)
+- [x] Estrategia de carga y precalentamiento (ver «Carga y rendimiento por dispositivo» en [compilar.md](compilar.md)): pantalla de carga con la escena cargada en hilos; ensayo tapado por la carga en el que los 4 Pawtners lanzan sus 16 habilidades, disparan, reciben daño y caen, y aparecen planta, semilla y ondas (compila shaders y crea recursos antes de jugar); sonidos sintetizados guardados en el dispositivo (de ~4,5 s a casi nada desde la segunda vez)
+- [x] Calidad gráfica Auto/Alta/Media/Baja (Auto mide el dispositivo durante el ensayo) y límite de 60 FPS por defecto en el móvil (menos calor y batería; evita que el teléfono baje la CPU por temperatura)
+- [x] Números de daño a tamaño de letra fijo (el rebote escalaba la letra y rasterizaba glifos en cada cuadro)
+- [x] Prueba larga en el teléfono (15 partidas) con registro en archivo, conteo de errores del motor, nodos y objetos vivos, y rastreador de tirones (qué pesó en cada cuadro largo)
+- [x] Hito 3 (estabilidad): 15 partidas seguidas en el POCO, 110 rondas en 62 min, 0 errores ni avisos del motor, memoria y nodos estables (sin fugas)
+- [x] Tienda que solo se rehace cuando está abierta y cambia algo tuyo (se rehacía entera con cada croqueta de cualquier Pawtner: tirones al empezar y terminar cada ronda), proyectiles con malla compartida y glifos de letra rasterizados en la carga
+- [x] Resultado (2 partidas en el POCO): tirones de 262 a 25 (los que quedan, solo en el primer minuto de la primera partida; la segunda, ninguno), peor cuadro de 136 a 85 ms, 5 % más bajo de 45 a 57 FPS
+- [ ] Cubrir en el ensayo lo que aún aparece por primera vez en el primer minuto (los 25 tirones restantes)
+- [x] Tienda con iconos en vez de texto: cada arma, escudo y habilidad dibujado en grande; barritas de daño y alcance en las armas, vida extra en los escudos y puntitos de carga en las habilidades; precio con una croqueta; ✓ si está equipado y flecha si se compró en la ronda (tocar devuelve); atenuada si no alcanza. Escudo y habilidades van lado a lado para que la tienda quepa en pantalla
 
 ## Riesgos y preguntas abiertas
 

@@ -31,18 +31,30 @@ func setup(from: Pawtner, origin: Vector3, vel: Vector3, dmg: float, max_range: 
 	_exclude.assign(exclude)
 
 
+## Mallas compartidas por tamaño y color (cada perdigón creaba su malla y su material:
+## varios ms por disparo de escopeta en el móvil).
+static var _mesh_cache := {}
+
+
+static func _shared_mesh(radius: float, color: Color) -> SphereMesh:
+	var key := "%.3f|%s" % [radius, color.to_html()]
+	if not _mesh_cache.has(key):
+		var mesh := SphereMesh.new()
+		mesh.radius = radius
+		mesh.height = radius * 2.0
+		mesh.radial_segments = 8
+		mesh.rings = 4
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = color
+		mesh.material = mat
+		_mesh_cache[key] = mesh
+	return _mesh_cache[key]
+
+
 func _ready() -> void:
-	var mesh := SphereMesh.new()
-	mesh.radius = _radius
-	mesh.height = _radius * 2.0
-	mesh.radial_segments = 8
-	mesh.rings = 4
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = _color
-	mesh.material = mat
 	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
+	mi.mesh = _shared_mesh(_radius, _color)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	_update_visibility()

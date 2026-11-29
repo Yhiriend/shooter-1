@@ -21,6 +21,22 @@ const BOT_PRESETS := {
 		"ability_cooldown": 4.0},
 }
 
+## Calidad gráfica. AUTO mide el dispositivo en la pantalla de carga (con todos los efectos
+## en pantalla, el peor caso) y elige el nivel; los demás lo fijan a mano.
+enum Quality { AUTO, HIGH, MEDIUM, LOW }
+const QUALITY_NAMES := ["Auto", "Alta", "Media", "Baja"]
+## scale_3d: resolución del 3D (la interfaz siempre nítida); shadows y shadow_distance: sombra
+## del sol (una sola pasada, hasta esa distancia de la cámara).
+const QUALITY_PRESETS := {
+	Quality.HIGH: {"scale_3d": 1.0, "shadows": true, "shadow_distance": 32.0},
+	Quality.MEDIUM: {"scale_3d": 0.85, "shadows": true, "shadow_distance": 20.0},
+	Quality.LOW: {"scale_3d": 0.7, "shadows": false, "shadow_distance": 0.0},
+}
+## Modo Auto: tiempo de cuadro (mediana, en ms) a partir del cual se baja de nivel.
+## Alta hasta ~55 FPS en el peor caso; Media hasta ~36 FPS; por debajo, Baja.
+const AUTO_HIGH_MAX_MS := 18.0
+const AUTO_MEDIUM_MAX_MS := 28.0
+
 const MUSIC_BUS := "Music"
 const SFX_BUS := "SFX"
 
@@ -30,6 +46,14 @@ static var show_stats := false
 ## Volúmenes 0..1.
 static var music_volume := 0.8
 static var sfx_volume := 1.0
+static var quality := Quality.AUTO
+## Limita el juego a 60 FPS: la física ya va a 60 Hz y la interpolación da la fluidez; dibujar
+## más cuadros no mejora el juego pero calienta el teléfono, gasta batería y acaba bajando la
+## CPU por temperatura. Activado por defecto en el móvil.
+static var limit_fps := OS.has_feature("mobile")
+const FPS_LIMIT := 60
+## Lo que eligió el modo Auto en la última medición (se guarda y se vuelve a medir en cada carga).
+static var auto_quality := Quality.HIGH
 
 static var _loaded := false
 
@@ -44,7 +68,18 @@ static func ensure_loaded() -> void:
 		show_stats = cfg.get_value("game", "show_stats", show_stats)
 		music_volume = clampf(cfg.get_value("audio", "music", music_volume), 0.0, 1.0)
 		sfx_volume = clampf(cfg.get_value("audio", "sfx", sfx_volume), 0.0, 1.0)
+		quality = clampi(cfg.get_value("video", "quality", quality), 0, 3) as Quality
+		auto_quality = clampi(cfg.get_value("video", "auto_quality", auto_quality), 1, 3) as Quality
+		limit_fps = cfg.get_value("video", "limit_fps", limit_fps)
 	apply_audio()
+	apply_fps_limit()
+
+
+## Solo en pantallas de más de 60 Hz: en una de 60 Hz la sincronía vertical ya limita, y el
+## limitador encima hace que algún cuadro se salte un refresco (tirones de 34 ms).
+static func apply_fps_limit() -> void:
+	var fast_screen := DisplayServer.screen_get_refresh_rate() > FPS_LIMIT + 1.0
+	Engine.max_fps = FPS_LIMIT if limit_fps and fast_screen else 0
 
 
 static func save() -> void:
@@ -53,7 +88,37 @@ static func save() -> void:
 	cfg.set_value("game", "show_stats", show_stats)
 	cfg.set_value("audio", "music", music_volume)
 	cfg.set_value("audio", "sfx", sfx_volume)
+	cfg.set_value("video", "quality", quality)
+	cfg.set_value("video", "auto_quality", auto_quality)
+	cfg.set_value("video", "limit_fps", limit_fps)
 	cfg.save(PATH)
+
+
+## Nivel que se usa de verdad (el elegido, o el que midió el modo Auto).
+static func effective_quality() -> Quality:
+	ensure_loaded()
+	return auto_quality if quality == Quality.AUTO else quality
+
+
+## Modo Auto: elige el nivel según la mediana del tiempo de cuadro medida en la carga.
+static func choose_auto_quality(frame_ms: float) -> Quality:
+	if frame_ms <= AUTO_HIGH_MAX_MS:
+		auto_quality = Quality.HIGH
+	elif frame_ms <= AUTO_MEDIUM_MAX_MS:
+		auto_quality = Quality.MEDIUM
+	else:
+		auto_quality = Quality.LOW
+	save()
+	return auto_quality
+
+
+## Aplica la calidad efectiva a la vista 3D y a la luz del sol de la partida.
+static func apply_quality(viewport: Viewport, sun: DirectionalLight3D) -> void:
+	var preset: Dictionary = QUALITY_PRESETS[effective_quality()]
+	viewport.scaling_3d_scale = preset["scale_3d"]
+	if sun:
+		sun.shadow_enabled = preset["shadows"]
+		sun.directional_shadow_max_distance = maxf(preset["shadow_distance"], 1.0)
 
 
 static func bot_preset() -> Dictionary:

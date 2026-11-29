@@ -65,6 +65,30 @@ adb logcat -s godot | grep AUTOPLAY
 
 En PC: `godot --path . -- autoplay=3`.
 
+El registro también queda en el teléfono (sobrevive aunque adb se desconecte en una prueba
+larga): `adb shell "run-as org.pawtners.shooter1 cat files/autoplay_log.txt"`. Además de
+FPS y CPU por sistema, anota los tirones (cuadros de más de 33 ms) con lo que pesó en ese
+cuadro, los nodos y objetos vivos (para detectar fugas) y los errores del motor.
+
+## Carga y rendimiento por dispositivo
+
+Al pasar del menú a la partida:
+
+1. **Pantalla de carga** (`ui/loading_screen.gd`): carga la escena del mapa y sus recursos
+   en hilos, con barra de progreso, en vez de congelar la pantalla.
+2. **Ensayo de precalentamiento** (`core/warmup.gd`), tapado por la misma vista de carga y
+   solo la primera vez en la sesión: los 4 Pawtners lanzan sus 16 habilidades, disparan las
+   3 armas, reciben daño y uno cae; aparecen planta, semilla y ondas de sonido. Todo se
+   dibuja de verdad frente a la cámara, así Vulkan compila los shaders y pipelines antes de
+   jugar (eran los tirones del primer combate) y la partida empieza limpia.
+3. **Sonidos**: se sintetizan una sola vez y se guardan en `user://sfx_cache.bin`. Si cambias
+   una receta de `core/sfx.gd`, sube `CACHE_VERSION`.
+4. **Calidad automática**: durante el ensayo se mide el tiempo de cuadro con todo en pantalla
+   (el peor caso) y se elige Alta, Media (sombra más corta, 3D al 85 %) o Baja (sin sombra,
+   3D al 70 %). Se puede fijar a mano en Ajustes.
+5. **Límite de 60 FPS** en el móvil (Ajustes): la física va a 60 Hz; dibujar más solo calienta
+   el teléfono, y con calor el sistema baja la CPU y el juego cae igual a 60.
+
 Referencia (POCO F7 Ultra, Adreno 830, pantalla de 120 Hz, 29/11/2026): 85,5 FPS de media,
 5 % más bajo 78, mínimo 68. El menú vacío también va a ~89 FPS en ese teléfono: es el techo
 del motor ahí, no del juego.

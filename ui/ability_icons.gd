@@ -196,6 +196,75 @@ static func _eye(ci: CanvasItem, c: Vector2, s: float) -> void:
 	_rect(ci, c, Vector2(s * 0.1, s * 0.5), OUTLINE)
 
 
+## Iconos de la tienda: armas ("pistol", "shotgun", "rifle", igual que WeaponData.sound),
+## escudos ("shield_none", "shield_light", "shield_heavy") y la croqueta de los precios ("coin").
+static func draw_item(ci: CanvasItem, item: String, c: Vector2, s: float) -> void:
+	match item:
+		"pistol": _pistol(ci, c, s)
+		"shotgun": _shotgun(ci, c, s)
+		"rifle": _rifle(ci, c, s)
+		"shield_none": _heart(ci, c, s * 0.75, Color(1.0, 0.55, 0.65))
+		"shield_light": _shield(ci, c, s * 0.8, Color(0.62, 0.86, 1.0), false)
+		"shield_heavy": _shield(ci, c, s * 0.95, Color(0.42, 0.62, 0.98), true)
+		"coin": _coin(ci, c, s)
+
+
+## Pistola de burbujas: cuerpo redondeado, depósito y una burbuja saliendo.
+static func _pistol(ci: CanvasItem, c: Vector2, s: float) -> void:
+	var body := Color(0.55, 0.85, 1.0)
+	_rect(ci, c + Vector2(-s * 0.2, s * 0.35), Vector2(s * 0.3, s * 0.6), Color(0.4, 0.62, 0.95))  # empuñadura
+	_rect(ci, c + Vector2(-s * 0.1, -s * 0.05), Vector2(s * 0.95, s * 0.42), body)
+	_rect(ci, c + Vector2(s * 0.48, -s * 0.05), Vector2(s * 0.25, s * 0.22), Color(0.4, 0.62, 0.95))  # boquilla
+	_circle(ci, c + Vector2(-s * 0.12, -s * 0.38), s * 0.2, Color(0.85, 0.95, 1.0))  # depósito
+	_circle(ci, c + Vector2(s * 0.86, -s * 0.42), s * 0.17, Color(0.8, 0.95, 1.0, 0.9))  # burbuja
+	ci.draw_circle(c + Vector2(s * 0.82, -s * 0.47), s * 0.05, Color.WHITE)
+
+
+## Escopeta de confeti: dos cañones anchos y confeti que sale en abanico.
+static func _shotgun(ci: CanvasItem, c: Vector2, s: float) -> void:
+	_rect(ci, c + Vector2(-s * 0.62, s * 0.12), Vector2(s * 0.42, s * 0.36), Color(0.82, 0.55, 0.35))  # culata
+	_rect(ci, c + Vector2(0.0, -s * 0.12), Vector2(s * 0.9, s * 0.22), Color(1.0, 0.62, 0.78))
+	_rect(ci, c + Vector2(0.0, s * 0.12), Vector2(s * 0.9, s * 0.22), Color(0.95, 0.5, 0.7))
+	var confetti := [Color(1.0, 0.9, 0.4), Color(0.55, 0.9, 1.0), Color(0.7, 1.0, 0.6), Color(1.0, 0.6, 0.8)]
+	for i in 6:
+		var a := -0.55 + i * 0.22
+		var p := c + Vector2(s * 0.62, 0.0) + Vector2(cos(a), sin(a)) * s * (0.32 + (i % 2) * 0.16)
+		_rect(ci, p, Vector2(s * 0.13, s * 0.13), confetti[i % confetti.size()])
+
+
+## Rifle de semillas: cañón largo, mira encima y una semilla en vuelo.
+static func _rifle(ci: CanvasItem, c: Vector2, s: float) -> void:
+	_rect(ci, c + Vector2(-s * 0.7, s * 0.12), Vector2(s * 0.4, s * 0.32), Color(0.72, 0.5, 0.32))  # culata
+	_rect(ci, c + Vector2(-s * 0.1, s * 0.05), Vector2(s * 0.85, s * 0.24), Color(0.5, 0.78, 0.42))
+	_rect(ci, c + Vector2(s * 0.55, s * 0.0), Vector2(s * 0.55, s * 0.12), Color(0.4, 0.62, 0.34))  # cañón
+	_rect(ci, c + Vector2(-s * 0.15, -s * 0.22), Vector2(s * 0.42, s * 0.16), Color(0.3, 0.3, 0.4))  # mira
+	_ellipse(ci, c + Vector2(s * 0.98, -s * 0.32), Vector2(s * 0.13, s * 0.09), Color(0.95, 0.85, 0.5))  # semilla
+
+
+## Escudo redondeado por abajo; el pesado lleva remaches y una banda.
+static func _shield(ci: CanvasItem, c: Vector2, s: float, color: Color, heavy: bool) -> void:
+	var pts := [c + Vector2(-s * 0.75, -s * 0.8), c + Vector2(s * 0.75, -s * 0.8), c + Vector2(s * 0.75, -s * 0.1)]
+	for i in 9:
+		var a := i * PI / 8.0
+		pts.append(c + Vector2(cos(a) * s * 0.75, -s * 0.1 + sin(a) * s * 0.95))
+	pts.append(c + Vector2(-s * 0.75, -s * 0.1))
+	_poly(ci, pts, color)
+	if heavy:
+		ci.draw_line(c + Vector2(0, -s * 0.7), c + Vector2(0, s * 0.75), color.darkened(0.3), s * 0.18, true)
+		for p: Vector2 in [Vector2(-0.5, -0.55), Vector2(0.5, -0.55), Vector2(-0.45, 0.25), Vector2(0.45, 0.25)]:
+			ci.draw_circle(c + p * s, s * 0.08, Color(0.95, 0.95, 1.0))
+	else:
+		ci.draw_line(c + Vector2(-s * 0.5, -s * 0.45), c + Vector2(s * 0.5, -s * 0.45), Color(1, 1, 1, 0.6), s * 0.12, true)
+
+
+## Croqueta de los precios: galleta redonda con tres miguitas.
+static func _coin(ci: CanvasItem, c: Vector2, s: float) -> void:
+	ci.draw_circle(c, s + 1.5, OUTLINE)
+	ci.draw_circle(c, s, Color(0.88, 0.62, 0.35))
+	for p: Vector2 in [Vector2(-0.35, -0.2), Vector2(0.3, -0.3), Vector2(0.05, 0.35)]:
+		ci.draw_circle(c + p * s, s * 0.17, Color(0.62, 0.4, 0.22))
+
+
 static func _carrot(ci: CanvasItem, c: Vector2, s: float) -> void:
 	_leaf(ci, c + Vector2(0, -s * 0.45), s * 0.45, -PI * 0.5 - 0.4)
 	_leaf(ci, c + Vector2(0, -s * 0.45), s * 0.45, -PI * 0.5 + 0.4)
