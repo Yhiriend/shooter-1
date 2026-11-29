@@ -22,6 +22,8 @@ const FEED_TIME := 6.0
 const FEED_LINES := 4
 
 var _font: Font
+const REDRAW_HZ := 30.0
+var _redraw_accum := 1.0
 ## Registro de bajas: {"killer", "victim", "killer_team", "victim_team", "time"}.
 var _feed: Array[Dictionary] = []
 var _connected: MatchManager
@@ -55,7 +57,11 @@ func _process(delta: float) -> void:
 	for e in _feed:
 		e["time"] -= delta
 	_feed = _feed.filter(func(e: Dictionary) -> bool: return e["time"] > 0.0)
-	queue_redraw()
+	# Texto y barras: a 30 Hz basta, y en pantallas de 120 Hz ahorra CPU.
+	_redraw_accum += delta
+	if _redraw_accum >= 1.0 / REDRAW_HZ:
+		_redraw_accum = 0.0
+		queue_redraw()
 
 
 func _bind_hurt(p: Pawtner) -> void:
@@ -108,7 +114,7 @@ func _on_killed(killer: Pawtner, victim: Pawtner) -> void:
 		_feed.pop_front()
 
 
-func _draw() -> void:
+func _prof_draw() -> void:
 	var m := MatchManager.current
 	if m == null or m.player == null:
 		return
@@ -235,3 +241,9 @@ func _text_centered(text: String, baseline: Vector2, font_size: int, color := CO
 func _text_right(text: String, baseline: Vector2, font_size: int, color := COLOR_TEXT) -> void:
 	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(text, baseline - Vector2(tw, 0.0), font_size, color)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _draw() -> void:
+	Prof.begin(&"ui.hud_draw")
+	_prof_draw()
+	Prof.end(&"ui.hud_draw")

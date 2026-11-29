@@ -83,7 +83,7 @@ func start_reload() -> void:
 	reload_started.emit()
 
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	if data == null or _owner_pawtner == null:
 		return
 	_since_last_shot += delta
@@ -149,3 +149,9 @@ func _fire() -> void:
 		Perception.current.emit_noise(_owner_pawtner, _owner_pawtner.global_position, data.noise_radius)
 	if ammo <= 0:
 		start_reload()
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"weapons")
+	_prof_physics_process(delta)
+	Prof.end(&"weapons")

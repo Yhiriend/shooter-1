@@ -48,7 +48,7 @@ func _ready() -> void:
 	_update_visibility()
 
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	var step := velocity * delta
 	var query := PhysicsRayQueryParameters3D.create(global_position, global_position + step,
 		Layers.WORLD | Layers.PAWTNER, _exclude)
@@ -83,3 +83,9 @@ func _update_visibility() -> void:
 	# Fuera de la visión de tu equipo no se ven proyectiles.
 	if Perception.current:
 		visible = Perception.current.is_point_visible_to_local(global_position)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"projectiles")
+	_prof_physics_process(delta)
+	Prof.end(&"projectiles")

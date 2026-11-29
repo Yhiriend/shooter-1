@@ -31,6 +31,8 @@ var _base: TextureRect
 var _fog: TextureRect
 var _markers: Control
 var _font: Font
+const REDRAW_HZ := 20.0
+var _redraw_accum := 1.0
 
 
 func _ready() -> void:
@@ -46,7 +48,7 @@ static func bottom_y() -> float:
 	return TOP_LEFT.y + rows * CELL_PX
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var m := MatchManager.current
 	visible = m != null and m.player != null and HuertoLunar.current != null
 	if not visible:
@@ -55,7 +57,11 @@ func _process(_delta: float) -> void:
 		_build(HuertoLunar.current)
 	if _fog.texture == null and Perception.current:
 		_fog.texture = Perception.current.fog_texture()
-	_markers.queue_redraw()
+	# Los puntos del minimapa se mueven poco por cuadro: a 20 Hz se ven igual de fluidos.
+	_redraw_accum += delta
+	if _redraw_accum >= 1.0 / REDRAW_HZ:
+		_redraw_accum = 0.0
+		_markers.queue_redraw()
 
 
 func _build(map: HuertoLunar) -> void:
@@ -122,7 +128,7 @@ func _to_map(p: Vector3) -> Vector2:
 	return Vector2(p.x / HuertoLunar.CELL + _map.cols * 0.5, p.z / HuertoLunar.CELL + _map.rows * 0.5) * CELL_PX
 
 
-func _draw_markers() -> void:
+func _prof_draw_markers() -> void:
 	var m := MatchManager.current
 	var perception := Perception.current
 	if m == null or perception == null or _map == null:
@@ -185,3 +191,9 @@ func _diamond(at: Vector2, r: float, color: Color) -> void:
 func _text(text: String, baseline: Vector2, size_px: int, color: Color) -> void:
 	_markers.draw_string_outline(_font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, 4, COLOR_OUTLINE)
 	_markers.draw_string(_font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, color)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _draw_markers() -> void:
+	Prof.begin(&"ui.minimap_draw")
+	_prof_draw_markers()
+	Prof.end(&"ui.minimap_draw")

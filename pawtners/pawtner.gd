@@ -325,7 +325,7 @@ func _end_motion() -> void:
 
 # --- Bucle ---
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	if not is_alive:
 		return
 	_tick_statuses(delta)
@@ -609,3 +609,9 @@ func _play_animation(state: MoveState) -> void:
 	var anim_name: String = _anim_names.get(ANIM_BY_STATE[state], "")
 	if anim_name != "" and _anim.current_animation != anim_name:
 		_anim.play(anim_name, ANIM_BLEND)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"pawtners")
+	_prof_physics_process(delta)
+	Prof.end(&"pawtners")

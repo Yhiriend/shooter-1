@@ -36,6 +36,23 @@ var _fog_shown := PackedFloat32Array()
 var _fog_bytes := PackedByteArray()
 var _fog_image: Image
 var _fog_texture: ImageTexture
+## true mientras alguna celda de la niebla aún se está abriendo o cerrando.
+var _fog_changing := true
+## El fundido de la niebla se calcula a esta frecuencia como máximo (el filtro lineal del
+## shader lo suaviza): ahorra CPU en pantallas de 90/120 Hz.
+const FOG_FADE_HZ := 30.0
+var _fog_fade_accum := 0.0
+
+# Rayos de la niebla, precalculados una vez sobre la cuadrícula (ver _build_fog_rays):
+# por cada rayo, la lista de celdas (desplazamiento desde la celda del ojo) que atraviesa.
+const FOG_RAY_COUNT := 128
+var _ray_start := PackedInt32Array()   # inicio de cada rayo en _ray_dx/_ray_dy (+1 final)
+var _ray_dir := PackedVector2Array()   # dirección de cada rayo en el plano (x, z)
+var _ray_dx := PackedInt32Array()
+var _ray_dy := PackedInt32Array()
+var _ray_d2 := PackedFloat32Array()    # distancia² (en celdas) de cada celda al ojo
+## Nubes que tapan la niebla de tu equipo en esta actualización: Vector3(x, z, radio²) en celdas.
+var _fog_smokes: Array[Vector3] = []
 
 const FOG_SHADER := """
 shader_type spatial;
@@ -70,7 +87,47 @@ func setup(map: HuertoLunar, player_team: int) -> void:
 	_fog_shown.fill(0.0)
 	_fog_image = Image.create_empty(_map.cols, _map.rows, false, Image.FORMAT_L8)
 	_fog_texture = ImageTexture.create_from_image(_fog_image)
+	_build_fog_rays(vision_radius / HuertoLunar.CELL + 1.0)
 	_create_fog_overlay()
+
+
+## Precalcula FOG_RAY_COUNT rayos desde el centro de una celda, como la lista de celdas que
+## cruza cada uno (recorrido DDA de cuadrícula) hasta `max_r` celdas. En cada actualización
+## basta con recorrer esas listas sobre HuertoLunar.vision_grid: sin raycasts de física.
+func _build_fog_rays(max_r: float) -> void:
+	_ray_start.clear()
+	_ray_dir.clear()
+	_ray_dx.clear()
+	_ray_dy.clear()
+	_ray_d2.clear()
+	var max_r2 := max_r * max_r
+	for i in FOG_RAY_COUNT:
+		var a := TAU * i / FOG_RAY_COUNT
+		var d := Vector2(cos(a), sin(a))
+		_ray_dir.append(d)
+		_ray_start.append(_ray_dx.size())
+		var step_x := 1 if d.x > 0.0 else -1
+		var step_y := 1 if d.y > 0.0 else -1
+		var delta_x := 1.0 / absf(d.x) if absf(d.x) > 1e-6 else INF
+		var delta_y := 1.0 / absf(d.y) if absf(d.y) > 1e-6 else INF
+		var next_x := 0.5 * delta_x
+		var next_y := 0.5 * delta_y
+		var cx := 0
+		var cy := 0
+		while true:
+			var d2 := float(cx * cx + cy * cy)
+			if d2 > max_r2:
+				break
+			_ray_dx.append(cx)
+			_ray_dy.append(cy)
+			_ray_d2.append(d2)
+			if next_x < next_y:
+				cx += step_x
+				next_x += delta_x
+			else:
+				cy += step_y
+				next_y += delta_y
+	_ray_start.append(_ray_dx.size())
 
 
 func register(p: Pawtner) -> void:
@@ -189,7 +246,7 @@ func emit_noise(source: Pawtner, pos: Vector3, radius: float) -> void:
 			_spawn_noise_ring(pos)
 
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	if _map == null:
 		return
 	for forced in _forced_reveal:
@@ -209,13 +266,24 @@ func _physics_process(delta: float) -> void:
 			p.set_revealed(p.team == local_team or _visible_by_team[local_team].has(p))
 
 
-func _process(delta: float) -> void:
-	if _map == null:
+func _prof_process(delta: float) -> void:
+	if _map == null or not _fog_changing:
 		return
-	var step := fog_fade_speed * delta
+	_fog_fade_accum += delta
+	if _fog_fade_accum < 1.0 / FOG_FADE_HZ:
+		return
+	var step := fog_fade_speed * _fog_fade_accum
+	_fog_fade_accum = 0.0
+	var changing := false
 	for i in _fog_shown.size():
-		_fog_shown[i] = move_toward(_fog_shown[i], _fog_target[i], step)
-		_fog_bytes[i] = int(_fog_shown[i] * 255.0)
+		var target := _fog_target[i]
+		var shown := _fog_shown[i]
+		if shown != target:
+			shown = move_toward(shown, target, step)
+			_fog_shown[i] = shown
+			_fog_bytes[i] = int(shown * 255.0)
+			changing = changing or shown != target
+	_fog_changing = changing
 	_fog_image.set_data(_map.cols, _map.rows, false, Image.FORMAT_L8, _fog_bytes)
 	_fog_texture.update(_fog_image)
 
@@ -224,7 +292,7 @@ func _member_vision_radius(member: Pawtner) -> float:
 	return BLIND_RADIUS if member.is_blinded() else vision_radius
 
 
-func _update_team_vision() -> void:
+func _prof_update_team_vision() -> void:
 	for team in 2:
 		var seen := {}
 		for enemy in pawtners:
@@ -246,8 +314,18 @@ func _update_team_vision() -> void:
 		_visible_by_team[team] = seen
 
 
-func _update_fog_target() -> void:
+func _prof_update_fog_target() -> void:
 	_fog_target.fill(0.0)
+	_fog_changing = true
+	# Nubes que tapan la vista de tu equipo (no las propias que se ven a través).
+	_fog_smokes.clear()
+	for sm in _smokes:
+		if sm["team"] == local_team:
+			continue
+		var c: Vector3 = sm["center"]
+		var r: float = sm["radius"] / HuertoLunar.CELL
+		_fog_smokes.append(Vector3(c.x / HuertoLunar.CELL + _map.cols * 0.5,
+			c.z / HuertoLunar.CELL + _map.rows * 0.5, r * r))
 	for member in pawtners:
 		if member.team == local_team and member.is_alive:
 			_reveal_fog_from(member.eye_position(), _member_vision_radius(member), Vector3.ZERO, PI)
@@ -257,24 +335,50 @@ func _update_fog_target() -> void:
 			_reveal_fog_from(node.global_position, w["radius"], w["dir"], w["half_angle"])
 
 
-## Abre la niebla desde `eye` hasta `radius`, en un cono de medio ángulo `half_angle` hacia `dir`.
+## Abre la niebla desde `eye` hasta `radius`, en un cono de medio ángulo `half_angle` hacia
+## `dir`, recorriendo los rayos precalculados: cada rayo marca visibles sus celdas hasta la
+## primera que tapa la visión (que también se ve) o hasta entrar en una nube.
 func _reveal_fog_from(eye: Vector3, radius: float, dir: Vector3, half_angle: float) -> void:
-	var r := int(ceil(radius))
-	var center := _map.world_to_cell(eye)
-	for dy in range(-r, r + 1):
-		for dx in range(-r, r + 1):
-			var cell := Vector2i(center.x + dx, center.y + dy)
-			if not _map.is_cell_inside(cell):
-				continue
-			var idx := cell.y * _map.cols + cell.x
-			if _fog_target[idx] > 0.5:
-				continue
-			var point := _map.cell_to_world(cell.x, cell.y) + Vector3.UP * 0.5
-			if eye.distance_to(point) > radius or not _in_cone(eye, point, dir, half_angle):
-				continue
-			# Las celdas de cobertura alta se marcan visibles: el rayo chocaría con ellas mismas.
-			if _map.is_cell_vision_blocker(cell) or _line_clear(eye, point, local_team):
-				_fog_target[idx] = 1.0
+	var cols := _map.cols
+	var rows := _map.rows
+	var origin := _map.world_to_cell(eye)
+	if not _map.is_cell_inside(origin):
+		return
+	var grid := _map.vision_grid
+	var r_cells := radius / HuertoLunar.CELL
+	var r2 := r_cells * r_cells
+	var blind := BLIND_RADIUS / HuertoLunar.CELL
+	var blind2 := blind * blind
+	var cone := half_angle < PI and dir != Vector3.ZERO
+	var dir2 := Vector2(dir.x, dir.z).normalized()
+	var check_smoke := not _fog_smokes.is_empty()
+	# La celda del ojo siempre se ve (el vigía está sobre una cobertura que tapa la visión).
+	_fog_target[origin.y * cols + origin.x] = 1.0
+	for i in FOG_RAY_COUNT:
+		if cone and absf(_ray_dir[i].angle_to(dir2)) > half_angle:
+			continue
+		for k in range(_ray_start[i] + 1, _ray_start[i + 1]):
+			var d2 := _ray_d2[k]
+			if d2 > r2:
+				break
+			var x := origin.x + _ray_dx[k]
+			var y := origin.y + _ray_dy[k]
+			if x < 0 or y < 0 or x >= cols or y >= rows:
+				break
+			if check_smoke and d2 > blind2 and _cell_in_fog_smoke(x, y):
+				break
+			var idx := y * cols + x
+			_fog_target[idx] = 1.0
+			if grid[idx] > 0:
+				break
+
+
+func _cell_in_fog_smoke(x: int, y: int) -> bool:
+	var p := Vector2(x + 0.5, y + 0.5)
+	for sm in _fog_smokes:
+		if p.distance_squared_to(Vector2(sm.x, sm.y)) < sm.z:
+			return true
+	return false
 
 
 func _in_cone(from: Vector3, to: Vector3, dir: Vector3, half_angle: float) -> bool:
@@ -371,3 +475,27 @@ func _spawn_noise_ring(pos: Vector3) -> void:
 	tween.tween_property(ring, "scale", Vector3.ONE * 1.4, 0.8)
 	tween.tween_property(mat, "albedo_color:a", 0.0, 0.8)
 	tween.chain().tween_callback(ring.queue_free)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"perception.physics")
+	_prof_physics_process(delta)
+	Prof.end(&"perception.physics")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _process(delta: float) -> void:
+	Prof.begin(&"perception.fog_fade")
+	_prof_process(delta)
+	Prof.end(&"perception.fog_fade")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _update_team_vision() -> void:
+	Prof.begin(&"perception.vision")
+	_prof_update_team_vision()
+	Prof.end(&"perception.vision")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _update_fog_target() -> void:
+	Prof.begin(&"perception.fog_rays")
+	_prof_update_fog_target()
+	Prof.end(&"perception.fog_rays")

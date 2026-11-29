@@ -17,6 +17,35 @@ static var ally_move := false
 static var ally_attack := false
 
 
+## Prueba automática: partidas seguidas en las que tu Pawtner también lo juega la IA, para
+## medir FPS y estabilidad en el teléfono sin tocar la pantalla (0 = desactivada).
+## Se activa de dos formas (N partidas; por defecto 3):
+## - En PC, con el parámetro de inicio: `godot --path . -- autoplay=3`
+## - En Android (el lanzador de Godot no pasa parámetros), con un archivo de un solo uso
+##   que el juego lee al arrancar y borra (ver docs/compilar.md):
+##   adb shell "run-as org.pawtners.shooter1 sh -c 'echo 3 > files/autoplay.txt'"
+static var autoplay_matches := 0
+const AUTOPLAY_DEFAULT_MATCHES := 3
+const AUTOPLAY_TRIGGER := "user://autoplay.txt"
+
+
+## Lee «autoplay[=N]» de los parámetros de inicio o del archivo de activación.
+## true si hay que empezar la prueba.
+static func parse_autoplay_args() -> bool:
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		var a := arg.trim_prefix("--")
+		if a == "autoplay":
+			autoplay_matches = AUTOPLAY_DEFAULT_MATCHES
+		elif a.begins_with("autoplay="):
+			autoplay_matches = maxi(a.get_slice("=", 1).to_int(), 1)
+	if FileAccess.file_exists(AUTOPLAY_TRIGGER):
+		var n := FileAccess.get_file_as_string(AUTOPLAY_TRIGGER).strip_edges().to_int()
+		autoplay_matches = n if n > 0 else AUTOPLAY_DEFAULT_MATCHES
+		# De un solo uso: la próxima vez que abras el juego vuelve el menú normal.
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(AUTOPLAY_TRIGGER))
+	return autoplay_matches > 0
+
+
 static func start_match(tree: SceneTree, is_practice: bool) -> void:
 	practice = is_practice
 	if is_practice:

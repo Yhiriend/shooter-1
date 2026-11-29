@@ -98,6 +98,9 @@ var _camera: TopDownCamera
 var _plant_progress := 0.0
 ## Modo de prueba: bots quietos, reaparición a los 2 s, ronda sin fin y recursos infinitos.
 var practice := false
+## Prueba automática (GameMode.autoplay_matches): tu Pawtner lo juega la IA y las partidas
+## se encadenan solas, para medir FPS y estabilidad en el teléfono.
+var autoplay := false
 ## Pawtners muertos esperando reaparecer (modo de prueba): Pawtner -> segundos restantes.
 var _respawn_queue := {}
 var _refill_timer := 0.0
@@ -120,6 +123,11 @@ func _ready() -> void:
 	(get_node(perception_path) as Perception).setup(_map, 0)
 	_camera = get_node(camera_path) as TopDownCamera
 	practice = GameMode.practice
+	autoplay = GameMode.autoplay_matches > 0
+	if autoplay:
+		var monitor := AutoplayMonitor.new()
+		monitor.name = "AutoplayMonitor"
+		add_child(monitor)
 
 	seed = MoonSeed.new()
 	seed.name = "MoonSeed"
@@ -164,7 +172,7 @@ func _ready() -> void:
 
 ## Muestra la selección de personaje (o elige al azar sin pantalla, en pruebas).
 func _pick_character(hud: CanvasLayer) -> CharacterData:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or autoplay:
 		return Roster.CHARACTERS.pick_random()
 	var touch := get_node(touch_controls_path) as TouchControls
 	touch.set_sticks_enabled(false)
@@ -353,7 +361,7 @@ func _start_round() -> void:
 	_refresh_clovers()
 	if not practice:
 		for p in pawtners:
-			if p != player:
+			if p != player or autoplay:
 				_bot_buy(p)
 	_respawn_queue.clear()
 
@@ -390,7 +398,7 @@ func _set_phase(new_phase: Phase, duration: float) -> void:
 			Sfx.music(Sfx.Music.CALM)
 
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	if _map == null or not _map.is_node_ready() or pawtners.is_empty():
 		return
 	time_left -= delta
@@ -483,10 +491,11 @@ func _practice_respawn(p: Pawtner) -> void:
 
 
 func _finish_match() -> void:
-	var headless := DisplayServer.get_name() == "headless"
-	_set_phase(Phase.MATCH_END, MATCH_END_TIME if headless else INF)
+	# Sin pantalla o en la prueba automática, la siguiente partida empieza sola.
+	var unattended := DisplayServer.get_name() == "headless" or autoplay
+	_set_phase(Phase.MATCH_END, MATCH_END_TIME if unattended else INF)
 	match_finished.emit(0 if score[0] > score[1] else 1)
-	if not headless:
+	if not unattended:
 		# Un momento para ver el último cartel antes de los resultados.
 		await get_tree().create_timer(2.0).timeout
 		if phase == Phase.MATCH_END and player:
@@ -747,7 +756,7 @@ func _spawn(character: CharacterData, team: int, is_player: bool) -> Pawtner:
 	p.display_name = "%s (tú)" % character.display_name if is_player else character.display_name
 	p.team = team
 	p.weapon_data = Economy.PISTOL
-	if is_player:
+	if is_player and not autoplay:
 		var pc := PlayerController.new()
 		pc.name = "PlayerController"
 		p.add_child(pc)
@@ -767,7 +776,7 @@ func _spawn(character: CharacterData, team: int, is_player: bool) -> Pawtner:
 		p.add_child(bot)
 		_apply_bot_permissions(p)
 	_map.add_child(p)
-	if is_player:
+	if is_player and not autoplay:
 		(p.get_node("PlayerController") as PlayerController).set_touch_controls(
 			get_node(touch_controls_path) as TouchControls)
 	p.died.connect(_on_pawtner_died)
@@ -870,3 +879,9 @@ func _bot_buy_abilities(p: Pawtner) -> void:
 
 func _flat_distance(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"match")
+	_prof_physics_process(delta)
+	Prof.end(&"match")

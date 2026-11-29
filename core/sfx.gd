@@ -114,7 +114,7 @@ func _on_built() -> void:
 	_music.play()
 
 
-func _process(_delta: float) -> void:
+func _prof_process(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -490,3 +490,9 @@ func _make_stream(bytes: PackedByteArray) -> AudioStreamWAV:
 	w.stereo = false
 	w.data = bytes
 	return w
+
+## Medido por Prof (perfilador de la prueba automática).
+func _process(_delta: float) -> void:
+	Prof.begin(&"sfx")
+	_prof_process(_delta)
+	Prof.end(&"sfx")

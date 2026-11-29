@@ -16,6 +16,8 @@ extends RefCounted
 ## Todo se junta en pocas mallas con colores por vértice (pocas llamadas de dibujo en móvil).
 
 const SEED := 20261128
+## Tamaño (m) de los bloques en que se parte el arte para que la cámara descarte lo que no ve.
+const CHUNK_SIZE := 8.0
 
 # Paleta: pastel cálido; lo saturado queda para equipos, habilidades y la Semilla Lunar.
 const GRASS := Color(0.66, 0.82, 0.5)
@@ -89,13 +91,53 @@ func _commit(st: SurfaceTool, node_name: String, shadows: bool) -> void:
 	mat.roughness = 0.92
 	# Sin descarte de caras: así no importa el orden de los vértices de cada primitiva.
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var mi := MeshInstance3D.new()
-	mi.name = node_name
-	mi.mesh = st.commit()
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
-		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_map.add_child(mi)
+	# En bloques de CHUNK_SIZE × CHUNK_SIZE m: así la cámara descarta lo que no ve (el mapa
+	# entero más el terreno de fuera es mucho más grande que lo que cabe en pantalla).
+	var arrays := st.commit_to_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	# Triángulos de cada bloque (los Packed*Array se copian por valor, así que primero se
+	# reparten índices en Arrays y al final se arma cada malla de una vez).
+	var chunks := {}  # Vector2i -> Array[int] (primer vértice de cada triángulo)
+	for t in range(0, verts.size(), 3):
+		var c := (verts[t] + verts[t + 1] + verts[t + 2]) / 3.0
+		var key := Vector2i(floori(c.x / CHUNK_SIZE), floori(c.z / CHUNK_SIZE))
+		if not chunks.has(key):
+			chunks[key] = []
+		(chunks[key] as Array).append(t)
+	var parent := Node3D.new()
+	parent.name = node_name
+	_map.add_child(parent)
+	for key: Vector2i in chunks:
+		var tris: Array = chunks[key]
+		var cv := PackedVector3Array()
+		var cn := PackedVector3Array()
+		var cc := PackedColorArray()
+		cv.resize(tris.size() * 3)
+		cn.resize(tris.size() * 3)
+		cc.resize(tris.size() * 3)
+		var i := 0
+		for t: int in tris:
+			for k in 3:
+				cv[i] = verts[t + k]
+				cn[i] = normals[t + k]
+				cc[i] = colors[t + k]
+				i += 1
+		var surface := []
+		surface.resize(Mesh.ARRAY_MAX)
+		surface[Mesh.ARRAY_VERTEX] = cv
+		surface[Mesh.ARRAY_NORMAL] = cn
+		surface[Mesh.ARRAY_COLOR] = cc
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface)
+		var mi := MeshInstance3D.new()
+		mi.name = "%s_%d_%d" % [node_name, key.x, key.y]
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mi)
 
 
 # --- Ayudas de la cuadrícula ---

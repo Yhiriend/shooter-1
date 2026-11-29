@@ -19,7 +19,8 @@ var _difficulty_label: Label
 
 func _ready() -> void:
 	# Sin pantalla (pruebas automáticas) se salta el menú y empieza una partida normal.
-	if DisplayServer.get_name() == "headless":
+	# Prueba automática (parámetro «autoplay»): también se salta el menú.
+	if DisplayServer.get_name() == "headless" or GameMode.parse_autoplay_args():
 		GameMode.start_match.call_deferred(get_tree(), false)
 		return
 	Settings.ensure_loaded()

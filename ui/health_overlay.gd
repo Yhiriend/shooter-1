@@ -43,7 +43,7 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-func _draw() -> void:
+func _prof_draw() -> void:
 	var perception := Perception.current
 	var cam := get_viewport().get_camera_3d()
 	if perception == null or cam == null:
@@ -142,3 +142,9 @@ func _draw_text(text: String, baseline: Vector2, size: int) -> void:
 func _draw_text_centered(text: String, baseline: Vector2, size: int) -> void:
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	_draw_text(text, baseline - Vector2(w * 0.5, 0.0), size)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _draw() -> void:
+	Prof.begin(&"ui.overhead_draw")
+	_prof_draw()
+	Prof.end(&"ui.overhead_draw")

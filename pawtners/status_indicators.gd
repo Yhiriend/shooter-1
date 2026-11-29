@@ -58,7 +58,7 @@ func attach(p: Pawtner, visual: Node3D) -> void:
 	_build(head["half"], head["band_height"])
 
 
-func _process(delta: float) -> void:
+func _prof_process(delta: float) -> void:
 	if _pawtner == null:
 		return
 	_band.visible = _pawtner.is_blinded()
@@ -243,3 +243,9 @@ static func _flat_material(color: Color) -> StandardMaterial3D:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.albedo_color = color
 	return mat
+
+## Medido por Prof (perfilador de la prueba automática).
+func _process(delta: float) -> void:
+	Prof.begin(&"status_indicators")
+	_prof_process(delta)
+	Prof.end(&"status_indicators")

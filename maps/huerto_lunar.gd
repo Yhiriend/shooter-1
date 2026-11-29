@@ -22,6 +22,11 @@ const FENCE_HEIGHT := 1.2
 const HIGH_COVER_HEIGHT := 1.6
 const LOW_COVER_HEIGHT := 0.6
 
+## Coste extra de las celdas ocupadas por otro Pawtner en find_path_avoiding.
+const AVOID_WEIGHT := 12.0
+## Paso (m) con el que is_walk_clear revisa un segmento.
+const WALK_CHECK_STEP := 0.3
+
 const SOLID_CHARS := "W#:"
 const VISION_BLOCKER_CHARS := "W#"
 
@@ -79,6 +84,11 @@ var cols := 0
 var rows := 0
 ## Centro de cada zona, por carácter de la leyenda ("A", "B", "M", "a", "d").
 var zone_centers := {}
+
+## Celdas que tapan la visión, en una lista plana (fila * cols + columna): las fijas
+## (valla y coberturas altas) más las de los muros de bambú mientras duran. La niebla la
+## recorre sin usar la física. 0 = libre; >0 = tapada (cuenta muros superpuestos).
+var vision_grid := PackedByteArray()
 
 var _astar := AStarGrid2D.new()
 var _barriers: Array[StaticBody3D] = []
@@ -181,12 +191,73 @@ func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
 	return result
 
 
+## Como find_path, pero rodeando a los Pawtners de `avoid`: las celdas que toca su cuerpo
+## (contando el ancho de quien camina, `clearance`) se tratan como bloqueadas, así el camino
+## busca otra vía en lugar de pasar a través de ellos. Si así no queda ningún camino (p. ej.
+## el único paso está ocupado), esas celdas solo cuestan más. Lo usan los bots.
+func find_path_avoiding(from: Vector3, to: Vector3, avoid: Array[Vector3], clearance := 0.8) -> PackedVector3Array:
+	var cells: Array[Vector2i] = []
+	var start := world_to_cell(from)
+	var goal := world_to_cell(to)
+	for p in avoid:
+		var c := world_to_cell(p)
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var cell := c + Vector2i(dx, dy)
+				if cell == start or cell == goal or not is_cell_inside(cell) or _astar.is_point_solid(cell):
+					continue
+				# ¿El cuadrado de la celda toca el círculo de `clearance` alrededor del Pawtner?
+				var center := cell_to_world(cell.x, cell.y)
+				var dx_m := maxf(absf(p.x - center.x) - CELL * 0.5, 0.0)
+				var dz_m := maxf(absf(p.z - center.z) - CELL * 0.5, 0.0)
+				if dx_m * dx_m + dz_m * dz_m < clearance * clearance and not cells.has(cell):
+					cells.append(cell)
+	for cell in cells:
+		_astar.set_point_solid(cell, true)
+	var result := find_path(from, to)
+	for cell in cells:
+		_astar.set_point_solid(cell, false)
+	if result.is_empty() and not cells.is_empty():
+		# Sin otra vía: pasar igual, pero prefiriendo el borde libre.
+		for cell in cells:
+			_astar.set_point_weight_scale(cell, AVOID_WEIGHT)
+		result = find_path(from, to)
+		for cell in cells:
+			_astar.set_point_weight_scale(cell, 1.0)
+	return result
+
+
+## ¿Se puede caminar en línea recta de `from` a `to` sin chocar con coberturas, valla ni
+## muros de bambú? Revisa el segmento y dos paralelos a `clearance` m (el ancho del cuerpo).
+## Sirve para suavizar los caminos de los bots (saltar puntos intermedios).
+func is_walk_clear(from: Vector3, to: Vector3, clearance := 0.4) -> bool:
+	var a := Vector2(from.x, from.z)
+	var b := Vector2(to.x, to.z)
+	var length := a.distance_to(b)
+	if length < 0.01:
+		return true
+	var dir := (b - a) / length
+	var side := Vector2(-dir.y, dir.x) * clearance
+	var steps := ceili(length / WALK_CHECK_STEP)
+	for i in range(1, steps + 1):
+		var p := a + dir * minf(i * WALK_CHECK_STEP, length)
+		for offset: Vector2 in [Vector2.ZERO, side, -side]:
+			var q := p + offset
+			var cell := Vector2i(floori(q.x / CELL + cols * 0.5), floori(q.y / CELL + rows * 0.5))
+			if not is_cell_inside(cell) or _astar.is_point_solid(cell):
+				return false
+	return true
+
+
 ## Marca celdas como bloqueadas (o las libera) para los caminos de los bots,
 ## por ejemplo mientras existe un muro de bambú. Las celdas sólidas del mapa no cambian.
+## Muros de bambú: bloquean el paso (caminos A*) y la visión (vision_grid).
 func set_cells_blocked(cells: Array[Vector2i], blocked: bool) -> void:
 	for cell in cells:
 		if is_cell_inside(cell) and not is_cell_solid(cell):
 			_astar.set_point_solid(cell, blocked)
+			var idx := cell.y * cols + cell.x
+			vision_grid[idx] = clampi(vision_grid[idx] + (1 if blocked else -1), 0, 255)
 
 
 ## Celda libre más cercana a `pos`, como punto del mundo.
@@ -250,6 +321,11 @@ func _build() -> void:
 			if not cells.has(ch):
 				cells[ch] = []
 			cells[ch].append(cell_to_world(col, row))
+
+	vision_grid.resize(cols * rows)
+	for row in rows:
+		for col in cols:
+			vision_grid[row * cols + col] = 1 if VISION_BLOCKER_CHARS.contains(LAYOUT[row][col]) else 0
 
 	_add_ground()
 	for ch: String in cells:

@@ -25,6 +25,8 @@ light_color = Color(1, 0.96, 0.88, 1)
 light_energy = 1.15
 shadow_enabled = true
 shadow_opacity = 0.75
+directional_shadow_mode = 0
+directional_shadow_max_distance = 32.0
 
 [node name="Perception" type="Node3D" parent="."]
 script = ExtResource("6_perception")

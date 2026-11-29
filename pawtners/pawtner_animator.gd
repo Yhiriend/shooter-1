@@ -74,7 +74,7 @@ func set_weapon(data: WeaponData) -> void:
 	_two_handed = data.sound != "pistol"
 
 
-func _process_modification_with_delta(delta: float) -> void:
+func _prof_process_modification_with_delta(delta: float) -> void:
 	if pawtner == null or not is_instance_valid(pawtner) or not pawtner.is_alive:
 		return
 	_time += delta
@@ -246,3 +246,9 @@ static func _part(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> 
 	mat.roughness = 0.5
 	mi.material_override = mat
 	parent.add_child(mi)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _process_modification_with_delta(delta: float) -> void:
+	Prof.begin(&"animator")
+	_prof_process_modification_with_delta(delta)
+	Prof.end(&"animator")

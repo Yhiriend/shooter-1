@@ -106,7 +106,7 @@ func _exit_tree() -> void:
 		Perception.current.remove_smoke(self)
 
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	_time_left -= delta
 	if _time_left <= 0.0:
 		queue_free()
@@ -142,3 +142,9 @@ func _physics_process(delta: float) -> void:
 
 func _flat_distance(pos: Vector3) -> float:
 	return Vector2(pos.x - global_position.x, pos.z - global_position.z).length()
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"ability_zones")
+	_prof_physics_process(delta)
+	Prof.end(&"ability_zones")

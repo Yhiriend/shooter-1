@@ -94,7 +94,7 @@ func tick_uproot(delta: float, uprooters: int) -> void:
 			uproot_progress = maxf(uproot_progress - UPROOT_DECAY_PER_S * delta, 0.0)
 
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	if _bloomed:
 		return
 	elapsed += delta
@@ -136,3 +136,9 @@ func _unshaded(color: Color) -> StandardMaterial3D:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = color
 	return mat
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"plant")
+	_prof_physics_process(delta)
+	Prof.end(&"plant")

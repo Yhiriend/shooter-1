@@ -56,6 +56,41 @@ var _abilities := BotAbilities.new()
 ## Atacante esperando en el punto de reunión a que el dúo entre junto.
 var _staging := false
 
+# --- Movimiento natural (rodear, suavizar, no trabarse) ---
+## Otro Pawtner a menos de esto y delante en el trayecto: se le rodea por un costado.
+const AVOID_DISTANCE := 1.4
+## Mientras rodea, mantiene el mismo lado este tiempo (si no, zigzaguea).
+const AVOID_SIDE_TIME := 0.7
+## Trabado: sin avanzar este tiempo con intención de moverse.
+const STUCK_TIME := 0.6
+## Hasta qué distancia mira adelante para saltar puntos del camino en línea recta.
+const SMOOTH_LOOKAHEAD := 7.0
+## Rapidez con la que la dirección de marcha gira hacia la deseada (curvas en vez de esquinas).
+const STEER_SHARPNESS := 10.0
+var _dt := 0.0
+var _move_dir := Vector2.ZERO
+var _avoid_side := 0.0
+var _avoid_left := 0.0
+## Veces seguidas que se trabó en el mismo trayecto: a la segunda da un paso al costado.
+var _stuck_count := 0
+## Pawtners que le taparon el paso hace poco (posiciones): los caminos los rodean mientras
+## dure la memoria, aunque se recalculen por otro motivo (combate, objetivo).
+const BLOCKER_MEMORY := 4.0
+var _blockers: Array[Vector3] = []
+var _blockers_left := 0.0
+
+# --- Toques humanos ---
+## Reacción de este encuentro: la base con variación (nadie reacciona siempre igual).
+var _reaction := 0.4
+## Paso lateral entre ráfagas en combate: dirección (-1, 0, 1) y tiempo restante.
+var _strafe_side := 0.0
+var _strafe_left := 0.0
+## Esperando en un puesto: hacia dónde mira y cuándo cambia.
+var _look_dir := Vector3.ZERO
+var _look_left := 0.0
+var _last_noise := Vector3.ZERO
+var _last_noise_age := INF
+
 
 ## Aplica una dificultad (ver Settings.BOT_PRESETS).
 func apply_preset(preset: Dictionary) -> void:
@@ -90,12 +125,16 @@ func reset_for_round(zones: PackedStringArray) -> void:
 	_choose_new_goal()
 
 
-func _physics_process(delta: float) -> void:
+func _prof_physics_process(delta: float) -> void:
 	_clear_intent()
 	if not _pawtner.is_alive or _map == null or _pawtner.frozen:
 		return
 	if not can_move and not can_attack:
 		return
+	_dt = delta
+	_last_noise_age += delta
+	_avoid_left = maxf(_avoid_left - delta, 0.0)
+	_blockers_left = maxf(_blockers_left - delta, 0.0)
 	_think(delta)
 	_apply_limits()
 
@@ -130,6 +169,7 @@ func _think(delta: float) -> void:
 			_target = enemy
 			_target_time = 0.0
 			_aim_error_start = randf_range(-aim_error_deg, aim_error_deg)
+			_reaction = reaction_time * randf_range(0.75, 1.35)
 		_last_known = enemy.global_position
 		state = State.COMBAT
 	elif state == State.COMBAT:
@@ -272,7 +312,7 @@ func _evaluate_objective() -> void:
 	_objective_action = obj["action"]
 
 
-func _pursue_objective(delta: float) -> void:
+func _pursue_objective(_delta: float) -> void:
 	var to_goal := _goal - _pawtner.global_position
 	to_goal.y = 0.0
 	var arrive := MatchManager.INTERACT_RANGE * 0.6 if _objective_action != "" else 0.4
@@ -290,9 +330,9 @@ func _pursue_objective(delta: float) -> void:
 	if not moving:
 		# Último tramo directo, por si el camino termina antes del punto exacto.
 		var dir := to_goal.normalized()
-		_pawtner.move_input = Vector2(dir.x, dir.z)
+		_pawtner.move_input = _avoid_pawtners(Vector2(dir.x, dir.z))
 		_pawtner.aim_point = _pawtner.global_position + dir * 3.0
-	_check_stuck(delta, true)
+		_update_stuck(true)
 
 
 func _is_closest_teammate_to(pos: Vector3) -> bool:
@@ -331,7 +371,7 @@ func _combat(delta: float) -> void:
 				_repath_left = 0.6
 			_move_along_path(false)
 			return
-		if _target_time >= reaction_time:
+		if _target_time >= _reaction:
 			_burst_clock += delta
 			if fmod(_burst_clock, burst_time + burst_pause) < burst_time:
 				_pawtner.wants_shoot = true
@@ -347,57 +387,171 @@ func _combat(delta: float) -> void:
 		return
 
 	# Cerca: plantarse (quieto = más preciso) y disparar en ráfagas cortas.
-	if _target_time < reaction_time:
+	if _target_time < _reaction:
 		return
 	_burst_clock += delta
 	if fmod(_burst_clock, burst_time + burst_pause) < burst_time:
 		_pawtner.wants_shoot = true
+		_strafe_left = 0.0
+	else:
+		_strafe_between_bursts(to_target)
+
+
+## Entre ráfagas da pasitos laterales caminando (como quien asoma y se cubre): es más
+## difícil de acertar, pero caminar abre su cono, así que para de nuevo para disparar.
+func _strafe_between_bursts(to_target: Vector3) -> void:
+	_strafe_left -= _dt
+	if _strafe_left <= 0.0:
+		_strafe_left = randf_range(0.25, 0.6)
+		_strafe_side = [-1.0, 0.0, 1.0].pick_random()
+	if _strafe_side == 0.0:
+		return
+	var side := to_target.normalized().cross(Vector3.UP) * _strafe_side
+	if not _map.is_walk_clear(_pawtner.global_position, _pawtner.global_position + side * 1.0):
+		_strafe_side = -_strafe_side
+		return
+	_pawtner.move_input = Vector2(side.x, side.z)
+	_pawtner.wants_walk = true
 
 
 # --- Patrulla e investigación ---
 
+## Esperando en un puesto: no se queda congelado; mira hacia distintos lados (y hacia el
+## último ruido que oyó) cada poco, como quien vigila.
 func _hold(delta: float) -> void:
 	_hold_left -= delta
 	if _hold_left <= 0.0:
 		_choose_new_goal()
+		return
+	_look_left -= delta
+	if _look_left <= 0.0 or _look_dir == Vector3.ZERO:
+		_look_left = randf_range(0.9, 2.2)
+		if _last_noise_age < 6.0 and randf() < 0.6:
+			_look_dir = (_last_noise - _pawtner.global_position)
+			_look_dir.y = 0.0
+		else:
+			_look_dir = Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
+		_look_dir = _look_dir.normalized() if _look_dir.length_squared() > 0.01 else Vector3.FORWARD
+	_pawtner.aim_point = _pawtner.global_position + _look_dir * 4.0
 
 
-func _follow_path(delta: float) -> void:
+func _follow_path(_delta: float) -> void:
 	if _path_index >= _path.size():
 		if state == State.INVESTIGATE:
 			_choose_new_goal()
 		else:
 			state = State.HOLD
 			_hold_left = randf_range(hold_time_min, hold_time_max)
+			_look_dir = Vector3.ZERO
 		return
-	var moving := _move_along_path(state == State.INVESTIGATE)
-	_check_stuck(delta, moving)
+	_move_along_path(state == State.INVESTIGATE)
 
 
 ## Mueve hacia el siguiente punto del camino. Devuelve false si ya no quedan puntos.
+## Suaviza el trayecto (salta puntos con paso libre en línea recta y gira en curva),
+## rodea a otros Pawtners que tapan el paso y, si aun así se traba, busca otra vía.
 func _move_along_path(walk: bool) -> bool:
+	_skip_reachable_waypoints()
 	while _path_index < _path.size():
 		var to_next := _path[_path_index] - _pawtner.global_position
 		to_next.y = 0.0
 		if to_next.length() > 0.35:
-			var dir := to_next.normalized()
-			_pawtner.move_input = Vector2(dir.x, dir.z)
+			var desired := Vector2(to_next.x, to_next.z).normalized()
+			desired = _avoid_pawtners(desired)
+			_steer(desired)
+			_pawtner.move_input = _move_dir
 			_pawtner.wants_walk = walk
 			if state != State.COMBAT:
-				_pawtner.aim_point = _pawtner.global_position + dir * 3.0
+				_pawtner.aim_point = _pawtner.global_position + Vector3(_move_dir.x, 0.0, _move_dir.y) * 3.0
+			_update_stuck(true)
 			return true
 		_path_index += 1
+	_update_stuck(false)
 	return false
 
 
-func _check_stuck(delta: float, moving: bool) -> void:
-	if moving and _pawtner.get_real_velocity().length() < 0.3:
-		_stuck_time += delta
-		if _stuck_time > 0.8:
-			_stuck_time = 0.0
-			_set_path_to(_goal)
-	else:
+## Salta los puntos intermedios a los que ya puede ir en línea recta: así no camina de centro
+## de celda en centro de celda (en escalera), sino directo como una persona.
+func _skip_reachable_waypoints() -> void:
+	var pos := _pawtner.global_position
+	var checks := 0
+	while _path_index + 1 < _path.size() and checks < 3:
+		var next := _path[_path_index + 1]
+		if pos.distance_to(next) > SMOOTH_LOOKAHEAD or not _map.is_walk_clear(pos, next):
+			return
+		_path_index += 1
+		checks += 1
+
+
+## Gira la dirección de marcha hacia la deseada poco a poco (curvas, no esquinas en seco).
+func _steer(desired: Vector2) -> void:
+	if _move_dir == Vector2.ZERO or _move_dir.dot(desired) < -0.5:
+		_move_dir = desired
+		return
+	_move_dir = _move_dir.lerp(desired, 1.0 - exp(-STEER_SHARPNESS * _dt)).normalized()
+
+
+## Si otro Pawtner está delante en el trayecto, se desvía hacia un costado para rodearlo
+## (mantiene el mismo lado un rato para no zigzaguear).
+func _avoid_pawtners(desired: Vector2) -> Vector2:
+	if Perception.current == null:
+		return desired
+	var pos := Vector2(_pawtner.global_position.x, _pawtner.global_position.z)
+	var blocker := Vector2.ZERO
+	var best := AVOID_DISTANCE
+	for p in Perception.current.pawtners:
+		if p == _pawtner or not p.is_alive:
+			continue
+		var to_other := Vector2(p.global_position.x, p.global_position.z) - pos
+		var d := to_other.length()
+		# Delante (dentro de unos 60° del rumbo) y cerca.
+		if d < best and d > 0.01 and desired.dot(to_other / d) > 0.5:
+			best = d
+			blocker = to_other
+	if blocker == Vector2.ZERO:
+		return desired
+	if _avoid_left <= 0.0:
+		# Rodea por el lado hacia el que ya estaba algo desplazado (el más corto).
+		_avoid_side = 1.0 if desired.cross(blocker) < 0.0 else -1.0
+		_avoid_left = AVOID_SIDE_TIME
+	var side := Vector2(-desired.y, desired.x) * _avoid_side
+	# Cuanto más cerca, más se abre hacia el costado.
+	var push := clampf(1.0 - best / AVOID_DISTANCE, 0.0, 1.0) * 1.6 + 0.4
+	return (desired + side * push).normalized()
+
+
+## Trabado (intenta moverse pero no avanza): primero recalcula el camino rodeando a los
+## Pawtners cercanos; si vuelve a trabarse, da un paso al costado antes de seguir.
+func _update_stuck(moving: bool) -> void:
+	if not moving or _pawtner.get_real_velocity().length() >= 0.3 or _pawtner.is_in_motion():
 		_stuck_time = 0.0
+		return
+	_stuck_time += _dt
+	if _stuck_time < STUCK_TIME:
+		return
+	_stuck_time = 0.0
+	_stuck_count += 1
+	var target := _path[_path.size() - 1] if not _path.is_empty() else _goal
+	# Recuerda quién le tapa el paso: los caminos de los próximos segundos lo rodean.
+	_blockers.clear()
+	if Perception.current:
+		for p in Perception.current.pawtners:
+			if p != _pawtner and p.is_alive and p.global_position.distance_to(_pawtner.global_position) < 2.5:
+				_blockers.append(p.global_position)
+	_blockers_left = BLOCKER_MEMORY
+	if _stuck_count % 2 == 1:
+		_path = _map.find_path_avoiding(_pawtner.global_position, target, _blockers)
+		_path_index = 0
+		Prof.count(&"bots.repath_avoid")
+	else:
+		# Paso al costado: a un punto libre cercano y desde ahí retoma el destino (rodeando).
+		var detour := _map.random_free_point_near(_pawtner.global_position, 2)
+		var rest := _map.find_path_avoiding(detour, target, _blockers)
+		_path = PackedVector3Array([detour])
+		_path.append_array(rest)
+		_path_index = 0
+		Prof.count(&"bots.detour")
+	_move_dir = Vector2.ZERO
 
 
 func _choose_new_goal() -> void:
@@ -453,17 +607,36 @@ func _investigate(pos: Vector3) -> void:
 	_set_path_to(pos)
 
 
-func _set_path_to(pos: Vector3) -> void:
-	_path = _map.find_path(_pawtner.global_position, pos)
+func _prof_set_path_to(pos: Vector3) -> void:
+	if _blockers_left > 0.0 and not _blockers.is_empty():
+		# Hace poco alguien le tapó el paso: el camino nuevo también lo rodea.
+		_path = _map.find_path_avoiding(_pawtner.global_position, pos, _blockers)
+	else:
+		_path = _map.find_path(_pawtner.global_position, pos)
+		_stuck_count = 0
 	_path_index = 0
 
 
 func _on_noise_heard(team: int, pos: Vector3, _source: Pawtner) -> void:
 	if team != _pawtner.team or not _pawtner.is_alive or _pawtner.setup_lock:
 		return
+	_last_noise = pos
+	_last_noise_age = 0.0
 	# Combate y objetivo urgente (sembrar, arrancar, rescatar) van antes que un ruido.
 	if state in [State.COMBAT, State.OBJECTIVE]:
 		return
 	if state == State.INVESTIGATE and _goal.distance_to(pos) < 3.0:
 		return
 	_investigate(pos)
+
+## Medido por Prof (perfilador de la prueba automática).
+func _physics_process(delta: float) -> void:
+	Prof.begin(&"bots")
+	_prof_physics_process(delta)
+	Prof.end(&"bots")
+
+## Medido por Prof (perfilador de la prueba automática).
+func _set_path_to(pos: Vector3) -> void:
+	Prof.begin(&"bots.path")
+	_prof_set_path_to(pos)
+	Prof.end(&"bots.path")

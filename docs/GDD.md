@@ -548,6 +548,17 @@ Primer balance con simulaciones (28 de noviembre de 2026; `tools/balance_sim.gd`
 
 Cambios: rifle a 1.500, 11 m y 1,1 s entre tiros; caída de daño en la escopeta (completo hasta 2 m, 50 % a 4,5 m); Cascabel con 6 m de radio; Tierra al aire a 3,5 m y 2 s; Gran salto aturde 1,5 s; los bots defensores retroceden si el rival los supera en alcance.
 
+Hecho de rendimiento e IA (29 de noviembre de 2026):
+
+- [x] Prueba automática en el teléfono (`autoplay`): partidas solas con registro de FPS, carga de render y CPU por sistema (ver [compilar.md](compilar.md))
+- [x] Niebla de guerra por cuadrícula: rayos precalculados sobre `HuertoLunar.vision_grid` (coberturas altas, valla y muros de bambú) en vez de cientos de raycasts de física por actualización; el fundido solo se calcula mientras cambia y a 30 Hz. La visión entre Pawtners sigue con raycast preciso
+- [x] Arte del mapa en bloques de 8 m (la cámara descarta lo que no ve) y sombra del sol en una sola pasada hasta 32 m: de 360–490 mil a ~90–150 mil triángulos por cuadro
+- [x] HUD a 30 Hz y minimapa a 20 Hz (las etiquetas sobre la cabeza siguen a cada cuadro)
+- [x] Resultado en el POCO: 81 → 85,5 FPS de media, mínimo 35 → 68, física 12–18 → 5–9 ms por paso
+- [x] IA que no se traba: rodea a los Pawtners que le tapan el paso; si se traba, recalcula tratando sus celdas como bloqueadas (y lo recuerda unos segundos) o da un paso al costado
+- [x] IA menos «programática»: trayectos en línea recta cuando hay paso libre (no en escalera), giros en curva, reacción con variación, pasitos laterales entre ráfagas y, al esperar, mira hacia distintos lados y hacia el último ruido
+- [ ] Quitar los tirones puntuales (40–50 ms) del primer combate y de los cambios de ronda (precompilar shaders y efectos)
+
 ## Riesgos y preguntas abiertas
 
 El riesgo mayor es que el combate cenital con niebla no se sienta táctico. Por eso el primer hito valida eso antes de invertir en arte.
