@@ -10,6 +10,10 @@ signal round_ended(winner: int, reason: String)
 signal pawtner_killed(killer: Pawtner, victim: Pawtner)
 ## Terminó la partida: el HUD muestra los resultados.
 signal match_finished(winner: int)
+## Cambió la fase (en línea, NetMatch la manda a los clientes).
+signal phase_changed(phase: int, time_left: float)
+## Se sembró la Semilla Lunar (la planta ya está en `plant`).
+signal planted
 
 enum Phase { BUY, ACTION, PLANTED, ROUND_END, MATCH_END }
 
@@ -143,10 +147,6 @@ func _ready() -> void:
 	seed = MoonSeed.new()
 	seed.name = "MoonSeed"
 	_map.add_child(seed)
-	var pings := Pings.new()
-	pings.name = "Pings"
-	_map.add_child(pings)
-	round_started.connect(func(_n: int) -> void: pings.clear())
 	var replay := KillReplay.new()
 	replay.name = "KillReplay"
 	_map.add_child(replay)
@@ -183,6 +183,16 @@ func _ready() -> void:
 	var stats := StatsOverlay.new()
 	stats.name = "StatsOverlay"
 	add_child(stats)
+
+	if Net.online:
+		var net := NetMatch.new()
+		net.name = "NetMatch"
+		add_child(net)
+		await _prepare()
+		await net.handshake(hud)
+		if Net.is_host:
+			_start_match()
+		return
 
 	await _prepare()
 	var picked := await _pick_character(hud)
@@ -232,7 +242,7 @@ func _prepare() -> void:
 
 ## Muestra la selección de personaje (o elige al azar sin pantalla, en pruebas).
 func _pick_character(hud: CanvasLayer) -> CharacterData:
-	if DisplayServer.get_name() == "headless" or autoplay:
+	if DisplayServer.get_name() == "headless" or autoplay or GameMode.net_bot_test:
 		return Roster.CHARACTERS.pick_random()
 	var touch := get_node(touch_controls_path) as TouchControls
 	touch.set_sticks_enabled(false)
@@ -423,7 +433,8 @@ func _prof_start_round() -> void:
 	_refresh_clovers()
 	if not practice:
 		for p in pawtners:
-			if p != player or autoplay:
+			# Solo los bots (tu Pawtner y los de otros jugadores compran en la tienda).
+			if p.get_node_or_null("BotController"):
 				_bot_buy(p)
 	_respawn_queue.clear()
 
@@ -448,6 +459,7 @@ func _bot_zones(p: Pawtner, index: int) -> PackedStringArray:
 func _set_phase(new_phase: Phase, duration: float) -> void:
 	phase = new_phase
 	time_left = duration
+	phase_changed.emit(new_phase, duration)
 	# En la compra todos se mueven dentro de su zona (barreras), sin disparar ni interactuar.
 	var freeze := new_phase in [Phase.ROUND_END, Phase.MATCH_END]
 	var setup := new_phase == Phase.BUY
@@ -466,6 +478,9 @@ func _set_phase(new_phase: Phase, duration: float) -> void:
 
 func _prof_physics_process(delta: float) -> void:
 	if _map == null or not _map.is_node_ready() or pawtners.is_empty():
+		return
+	if Net.client:
+		_client_physics(delta)
 		return
 	time_left -= delta
 	match phase:
@@ -557,10 +572,14 @@ func _practice_respawn(p: Pawtner) -> void:
 
 
 func _finish_match() -> void:
+	_finish_match_screen(0 if score[0] > score[1] else 1)
+
+
+func _finish_match_screen(winner: int) -> void:
 	# Sin pantalla o en la prueba automática, la siguiente partida empieza sola.
 	var unattended := DisplayServer.get_name() == "headless" or autoplay
-	_set_phase(Phase.MATCH_END, MATCH_END_TIME if unattended else INF)
-	match_finished.emit(0 if score[0] > score[1] else 1)
+	_set_phase(Phase.MATCH_END, MATCH_END_TIME if unattended and not Net.online else INF)
+	match_finished.emit(winner)
 	if not unattended:
 		# Un momento para ver el último cartel antes de los resultados.
 		await get_tree().create_timer(2.0).timeout
@@ -611,14 +630,6 @@ func _update_attack_plan() -> void:
 		if _fake_attack and human == null:
 			# Amague: se juntaron mirando a una maceta y entran a la otra.
 			_retarget_attack("B" if target_site == "A" else "A")
-
-
-## Ping «Voy» sobre una maceta mientras el dúo ataca: entran ahí ya.
-func ping_attack(site: String) -> void:
-	if phase != Phase.ACTION or site == "":
-		return
-	_retarget_attack(site)
-	attack_go = true
 
 
 func _retarget_attack(site: String) -> void:
@@ -688,6 +699,7 @@ func _plant_seed(p: Pawtner) -> void:
 	_plant_progress = 0.0
 	_set_phase(Phase.PLANTED, MoonPlant.GROW_TIME)
 	_update_spectator_camera()
+	planted.emit()
 
 
 # --- Interacciones: sembrar, arrancar, rescatar ---
@@ -801,6 +813,15 @@ func _remove_plush(plush: Plush) -> void:
 # --- Muertes ---
 
 func _prof_on_pawtner_died(victim: Pawtner, killer: Pawtner) -> void:
+	if Net.client:
+		# En un cliente: registro de bajas, peluche (se ve igual que en el anfitrión) y cámara.
+		pawtner_killed.emit(killer, victim)
+		if victim.carrying_seed:
+			seed.drop(victim.global_position)
+		if phase in [Phase.ACTION, Phase.PLANTED]:
+			_spawn_plush(victim)
+		_update_spectator_camera()
+		return
 	if killer and killer.team != victim.team:
 		economy.add(killer, Economy.KILL_REWARD)
 		killer.kit.on_kill()
@@ -812,14 +833,18 @@ func _prof_on_pawtner_died(victim: Pawtner, killer: Pawtner) -> void:
 	if practice:
 		_respawn_queue[victim] = PRACTICE_RESPAWN_TIME
 	elif phase in [Phase.ACTION, Phase.PLANTED]:
-		var plush := Plush.new()
-		plush.name = "Plush_%s" % victim.display_name
-		plush.setup(victim, PLUSH_TIME)
-		_map.add_child(plush)
-		plush.global_position = Vector3(victim.global_position.x, 0.0, victim.global_position.z)
-		plush.reset_physics_interpolation()
-		plushes.append(plush)
+		_spawn_plush(victim)
 	_update_spectator_camera()
+
+
+func _spawn_plush(victim: Pawtner) -> void:
+	var plush := Plush.new()
+	plush.name = "Plush_%s" % victim.display_name
+	plush.setup(victim, PLUSH_TIME)
+	_map.add_child(plush)
+	plush.global_position = Vector3(victim.global_position.x, 0.0, victim.global_position.z)
+	plush.reset_physics_interpolation()
+	plushes.append(plush)
 
 
 ## Mientras estás muerto, la cámara sigue a tu compañero vivo; si no queda ninguno y la
@@ -856,13 +881,7 @@ func _spawn(character: CharacterData, team: int, is_player: bool) -> Pawtner:
 		ability_indicator.controller = pc
 		p.add_child(ability_indicator)
 	else:
-		var bot := BotController.new()
-		bot.name = "BotController"
-		bot.setup(_map)
-		# Los rivales usan la dificultad elegida en Ajustes; tu compañero, siempre Normal.
-		bot.apply_preset(Settings.bot_preset() if team == 1 else Settings.BOT_PRESETS[Settings.Difficulty.NORMAL])
-		p.add_child(bot)
-		_apply_bot_permissions(p)
+		_add_bot_controller(p)
 	_map.add_child(p)
 	if is_player and not autoplay:
 		(p.get_node("PlayerController") as PlayerController).set_touch_controls(
@@ -870,6 +889,176 @@ func _spawn(character: CharacterData, team: int, is_player: bool) -> Pawtner:
 	p.died.connect(_on_pawtner_died)
 	pawtners.append(p)
 	return p
+
+
+func _add_bot_controller(p: Pawtner) -> void:
+	var bot := BotController.new()
+	bot.name = "BotController"
+	bot.setup(_map)
+	if Net.online:
+		# En línea todos los bots juegan con la dificultad del anfitrión.
+		bot.apply_preset(Settings.BOT_PRESETS[clampi(Net.difficulty, 0, Settings.BOT_PRESETS.size() - 1)])
+	else:
+		# Los rivales usan la dificultad elegida en Ajustes; tu compañero, siempre Normal.
+		bot.apply_preset(Settings.bot_preset() if p.team == 1 else Settings.BOT_PRESETS[Settings.Difficulty.NORMAL])
+	p.add_child(bot)
+	_apply_bot_permissions(p)
+
+
+# --- En línea (ver NetMatch) ---
+
+## Crea un Pawtner de la alineación en línea. `kind`: "player" (este teléfono), "remote"
+## (otro jugador, en el anfitrión), "bot" (en el anfitrión) o "puppet" (en un cliente, todo
+## lo que no es tuyo: lo mueve el anfitrión).
+func spawn_net(character: CharacterData, team: int, kind: String, label: String) -> Pawtner:
+	var p := PAWTNER_SCENE.instantiate() as Pawtner
+	p.name = "P%d" % pawtners.size()
+	p.character = character
+	p.display_name = label
+	p.team = team
+	p.weapon_data = Economy.PISTOL
+	if kind == "player" and GameMode.net_bot_test:
+		_add_bot_controller(p)
+		p.net_local = true
+		kind = "test_player"
+	match kind:
+		"player":
+			var pc := PlayerController.new()
+			pc.name = "PlayerController"
+			p.add_child(pc)
+			var indicator := AimIndicator.new()
+			indicator.name = "AimIndicator"
+			p.add_child(indicator)
+			var ability_indicator := AbilityAimIndicator.new()
+			ability_indicator.name = "AbilityAimIndicator"
+			ability_indicator.controller = pc
+			p.add_child(ability_indicator)
+			p.net_local = true
+		"remote":
+			var nc := NetController.new()
+			nc.name = "NetController"
+			p.add_child(nc)
+		"bot":
+			_add_bot_controller(p)
+	_map.add_child(p)
+	if kind == "test_player":
+		player = p
+	if kind == "player":
+		player = p
+		(p.get_node("PlayerController") as PlayerController).set_touch_controls(
+			get_node(touch_controls_path) as TouchControls)
+	p.died.connect(_on_pawtner_died)
+	pawtners.append(p)
+	return p
+
+
+## Un jugador se fue: su Pawtner sigue la ronda como bot.
+func make_bot(p: Pawtner) -> void:
+	_add_bot_controller(p)
+	var bot := p.get_node("BotController") as BotController
+	var mates := team_members(p.team)
+	bot.reset_for_round(_bot_zones(p, mates.find(p)))
+
+
+func _client_physics(delta: float) -> void:
+	if phase == Phase.PLANTED and plant:
+		time_left = plant.time_left()
+	elif not is_inf(time_left):
+		time_left -= delta
+	_update_plushes(delta)
+
+
+func client_set_phase(new_phase: int, duration: float) -> void:
+	if new_phase == phase:
+		time_left = duration
+		return
+	if phase == Phase.BUY and new_phase == Phase.ACTION:
+		Sfx.ui("round_start", -2.0)
+	_set_phase(new_phase as Phase, duration)
+
+
+func client_start_round(n: int, attackers: int, carrier: Pawtner, spots: PackedVector3Array) -> void:
+	round_number = n
+	attacker_team = attackers
+	last_winner = -1
+	last_reason = ""
+	if n == 1:
+		# Revancha: se cierra la pantalla de resultados.
+		var screen := get_node_or_null("HUD/EndScreen")
+		if screen:
+			screen.queue_free()
+		score = [0, 0]
+		stats.clear()
+		for p in pawtners:
+			stats[p] = {"kills": 0, "deaths": 0, "plants": 0, "uproots": 0, "rescues": 0}
+	if plant:
+		plant.queue_free()
+		plant = null
+	for node in get_tree().get_nodes_in_group(AbilityEffects.GROUP):
+		node.queue_free()
+	for plush in plushes:
+		plush.queue_free()
+	plushes.clear()
+	rescue_used = [false, false]
+	seed.clear()
+	for i in pawtners.size():
+		var p := pawtners[i]
+		p.respawn_at(spots[i] if i < spots.size() else p.global_position, false)
+		p.frozen = false
+	if carrier:
+		seed.give_to(carrier)
+	_refresh_clovers()
+	if player:
+		_camera.set_target(player)
+	_set_phase(Phase.BUY, BUY_TIME)
+	Sfx.ui("round_start", -4.0)
+	round_started.emit(round_number)
+	buy_phase_started.emit()
+
+
+func client_end_round(winner: int, reason: String, score0: int, score1: int) -> void:
+	score = [score0, score1]
+	last_winner = winner
+	last_reason = reason
+	for p in pawtners:
+		p.is_interacting = false
+		p.available_interaction = ""
+	_set_phase(Phase.ROUND_END, ROUND_END_TIME)
+	if player:
+		Sfx.ui("win" if winner == player.team else "lose", -3.0)
+	round_ended.emit(winner, reason)
+
+
+func client_finish_match(winner: int) -> void:
+	_finish_match_screen(winner)
+
+
+func client_planted(site: String, pos: Vector3) -> void:
+	Sfx.ui("plant", -2.0)
+	seed.clear()
+	if plant:
+		plant.queue_free()
+	plant = MoonPlant.new()
+	plant.name = "MoonPlant"
+	plant.setup(site, attacker_team)
+	_map.add_child(plant)
+	plant.global_position = Vector3(pos.x, 0.0, pos.z)
+	plant.reset_physics_interpolation()
+	_set_phase(Phase.PLANTED, MoonPlant.GROW_TIME)
+	_update_spectator_camera()
+	planted.emit()
+
+
+func client_revive(p: Pawtner, hp: float, pos: Vector3) -> void:
+	for plush in plushes.duplicate():
+		if plush.pawtner == p:
+			_remove_plush(plush)
+	p.global_position = Vector3(pos.x, p.global_position.y, pos.z)
+	p.reset_physics_interpolation()
+	if not p.is_alive:
+		p.revive(hp)
+	if p == player:
+		_camera.set_target(player)
 
 
 # --- Habilidades ---

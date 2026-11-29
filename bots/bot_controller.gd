@@ -103,9 +103,6 @@ const RETAKE_MIN_TIME := 18.0
 const RETAKE_RALLY_DISTANCE := 9.0
 ## Solo espera al compañero para recuperar si está a menos de esto (si no, entra).
 const RETAKE_WAIT_MAX_DISTANCE := 20.0
-## Tras una orden de ping («Voy», «Cuidado»), cuánto se queda en el punto al llegar.
-const ORDER_HOLD_TIME := 7.0
-var _order_hold := 0.0
 ## Línea de tiro al objetivo (cacheada unas décimas: un rayo por bot y no por cuadro).
 const LOF_INTERVAL := 0.15
 ## Desplazamiento lateral de los rayos de los costados (el ancho del cuerpo del objetivo).
@@ -521,9 +518,7 @@ func _follow_path(_delta: float) -> void:
 			_choose_new_goal()
 		else:
 			state = State.HOLD
-			# Si llegó por una orden de su compañero (ping), se queda ahí un rato.
-			_hold_left = maxf(randf_range(hold_time_min, hold_time_max), _order_hold)
-			_order_hold = 0.0
+			_hold_left = randf_range(hold_time_min, hold_time_max)
 			_look_dir = Vector3.ZERO
 		return
 	_move_along_path(state == State.INVESTIGATE or _should_sneak())
@@ -722,44 +717,6 @@ func _prof_set_path_to(pos: Vector3) -> void:
 		_path = _map.find_path(_pawtner.global_position, pos)
 		_stuck_count = 0
 	_path_index = 0
-
-
-## Orden de un compañero con un ping (Pings). Devuelve true si la acepta (para el aviso del
-## HUD): «Voy» = ir hacia ahí (si atacan y es una maceta, el dúo entra ya); «Enemigo» = ir a
-## revisar con cuidado (o, si aguanta su zona, mirar hacia ahí); «Cuidado» = reagruparse.
-func on_ping(kind: Pings.Kind, pos: Vector3, author: Pawtner) -> bool:
-	if not can_move or not _pawtner.is_alive or _map == null:
-		return false
-	# Sembrando, arrancando o rescatando: termina lo suyo primero.
-	if state == State.OBJECTIVE and _objective_action != "":
-		return false
-	match kind:
-		Pings.Kind.GOING:
-			var m := MatchManager.current
-			if m and m.is_attacker(_pawtner):
-				m.ping_attack(_map.site_at(pos))
-			_order(pos)
-		Pings.Kind.ENEMY:
-			_last_known = pos
-			_last_noise = pos
-			_last_noise_age = 0.0
-			if state != State.COMBAT:
-				if _should_hold_ground(pos):
-					_look_dir = (pos - _pawtner.global_position).normalized()
-					_look_left = 3.0
-				else:
-					_investigate(pos)
-		Pings.Kind.CAREFUL:
-			_order(author.global_position)
-	return true
-
-
-func _order(pos: Vector3) -> void:
-	_order_hold = ORDER_HOLD_TIME
-	_staging = false
-	_goal = _map.random_free_point_near(pos, 2)
-	state = State.ADVANCE
-	_set_path_to(_goal)
 
 
 func _on_noise_heard(team: int, pos: Vector3, _source: Pawtner) -> void:

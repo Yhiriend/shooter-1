@@ -140,7 +140,7 @@ func _ensure_ghosts() -> void:
 		ring.mesh = torus
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = Pawtner.TEAM_COLORS[p.team]
+		mat.albedo_color = Pawtner.TEAM_COLORS[Pawtner.color_index(p.team)]
 		ring.material_override = mat
 		ring.position.y = 0.03
 		root.add_child(ring)

@@ -29,7 +29,7 @@ Un shooter táctico por rondas de 2 contra 2, con cámara cenital en 3/4 y anima
 - **Pilares:** 1) cada bala cuenta (poca vida, tiempo para matar corto); 2) la información vale más que la puntería (visión por línea de vista, sonido visible); 3) coordinación de dúo (dos roles complementarios); 4) lindo pero serio (estética tierna, decisiones tácticas reales).
 - **Partida MVP:** 2v2, al mejor de 9 rondas (gana quien llega a 5), cambio de lado tras la ronda 4, unos 12–15 minutos.
 - **Plataforma objetivo del MVP:** móvil (Android primero, luego iOS) con dos joysticks virtuales, en Godot 4. Teclado y ratón quedan solo para probar en PC.
-- **Equipo:** un solo desarrollador. Por eso el MVP es offline: 1 jugador + 3 bots (1 aliado y 2 rivales). El online llega después del MVP.
+- **Equipo:** un solo desarrollador. Por eso el MVP es offline: 1 jugador + 3 bots (1 aliado y 2 rivales). Ya hay multijugador por Wi‑Fi local (2 a 4 humanos, ver «Multijugador local»); el online por internet llega después.
 - **Nombre de trabajo:** *Pawtners*. El nombre final no es prioridad por ahora.
 
 ## Análisis de mecánicas de VALORANT
@@ -240,7 +240,6 @@ Los bots completan los equipos para que un solo desarrollador pueda probar todas
     6. *Rescate:* si su compañero cae y no hay enemigos a la vista, va a abrazar el peluche.
     7. *Habilidades:* cada habilidad trae una regla de uso simple (por ejemplo, la Nube de bambú se lanza entre el bot y el enemigo visto).
 - **Dificultad (Ajustes):** Fácil, Normal o Difícil para los bots rivales; tu compañero bot juega siempre en Normal. Cambia el tiempo de reacción (0,75 / 0,4 / 0,22 s), el error de puntería inicial (13° / 7° / 4°) y lo que tarda en afinar, las ráfagas y la pausa mínima entre habilidades (11 / 6 / 4 s). Los valores están en `core/settings.gd` (`BOT_PRESETS`).
-- **Al bot aliado se le puede dar órdenes con el ping:** «voy», «enemigo» o «cuidado» cambian su objetivo.
 
 ## Controles, cámara y visión
 
@@ -259,7 +258,6 @@ El control principal es táctil. Teclado y ratón existen para probar en PC.
 | Sembrar o arrancar | Botón contextual que aparece en la maceta (mantener) | Mantener F |
 | Recargar | Automática al vaciar el cargador, o botón | R |
 | Comprar | Botón de tienda durante la fase de compra | B |
-| Marcar en el mapa | Botón de ping con menú radial (enemigo, voy, cuidado) | Rueda del ratón |
 
 **Cámara**
 
@@ -403,6 +401,23 @@ flowchart LR
 - **Habilidades como datos:** cada habilidad es un `AbilityData` (.tres) que combina efectos comunes (proyectil, zona, revelar, ralentizar, curar, bloquear visión). Un personaje nuevo se arma sobre todo con datos, no con código nuevo.
 - **Niebla de guerra:** el servidor calcula la visión con raycasts contra la capa de coberturas altas. El cliente la dibuja con una máscara en un `SubViewport` y un shader de oscurecido.
 
+### Multijugador local (hoy)
+
+Primera versión del multijugador: teléfonos en la **misma red Wi‑Fi**, de 2 a 4 humanos, y los puestos libres los juegan bots. Es la misma arquitectura que tendrá el online: uno de los jugadores hace de servidor.
+
+- **Sala:** botón «Multijugador» del menú (`ui/lobby_panel.gd`). Uno toca «Crear sala» (anfitrión) y los demás la ven en la lista: el anfitrión la anuncia por difusión UDP cada segundo (puerto 47801). Si la red bloquea la difusión (algunos routers aíslan a los clientes), se escribe la IP del anfitrión, que aparece en su sala. Hay 4 puestos: 2 en el equipo A y 2 en el B. Cada uno toca el puesto que quiere; el anfitrión elige la dificultad de los bots y toca «Empezar».
+- **Conexión:** autoload `Net` (`core/net.gd`) con `ENetMultiplayerPeer` (puerto 47800). Todas las llamadas de red pasan por ese nodo, que existe igual en todos los teléfonos aunque cambie la escena.
+- **Autoridad:** el anfitrión simula la partida entera, como sin conexión. A cada jugador remoto lo maneja un `NetController`, que aplica la intención que manda su teléfono 60 veces por segundo (mover, apuntar, disparar, recargar, interactuar). Habilidades, disparos al soltar, compras y pings van por el canal fiable.
+- **Clientes:** `NetMatch` (`core/net_match.gd`) recibe una instantánea 30 veces por segundo (fase, reloj, marcador, semilla, planta y, por Pawtner, posición, vida, escudo, arma, munición, cargas y estados) y eventos fiables: inicio y fin de ronda, cambios de fase, daño, bajas, rescates, siembra, habilidades, croquetas y compras, y fin de partida. El cliente no decide nada: su Pawtner se mueve al momento con su propia entrada (predicción) y se corrige con lo que dice el anfitrión. A los demás los dibuja interpolados 100 ms atrás. Las habilidades se repiten en el cliente solo como efecto visual.
+- **Perspectiva:** cada teléfono ve el juego desde su equipo: HUD, niebla, minimapa y colores (tu equipo siempre se ve con el color de «tu equipo», estés en el A o en el B).
+- **Durante la partida:** la pausa no detiene el juego y no se puede cambiar de Pawtner. Si un jugador se va, su Pawtner sigue como bot. Si se va el anfitrión, los demás vuelven al menú con un aviso. Al final, el anfitrión elige «Revancha» o «Volver a la sala».
+- **Pendiente:** objetos de habilidades que el anfitrión destruye antes de tiempo (muro de bambú roto, vigía recogido) pueden seguir viéndose en los clientes hasta el final de la ronda. Tampoco hay todavía rebobinado de impactos por latencia (en Wi‑Fi local la latencia es baja) ni filtro de lo que ve cada equipo: el cliente recibe a todos y la niebla los oculta.
+- **Probar en el PC:** `godot --path .` con una ventana como anfitrión y otra que se une a `127.0.0.1`. `GameMode.net_bot_test = true` hace que la IA juegue tu Pawtner en ambas, para probar sin tocar nada.
+
+### Compartir el juego
+
+Botón «Compartir» arriba a la derecha del menú (solo Android, `core/share_apk.gd`): copia el APK instalado a `user://Pawtners.apk` y abre WhatsApp con el archivo y un mensaje listos para elegir a quién enviarlo. Si WhatsApp no está instalado, abre el menú de compartir de Android. Sin plugins: usa `JavaClassWrapper` y el FileProvider que ya trae la plantilla de Godot (`<paquete>.fileprovider`, cubre `user://`). La copia se hace con Java (`Files.copy` hacia `openFileOutput`) porque el sistema de archivos de Godot no puede leer el APK instalado.
+
 Estructura de carpetas propuesta:
 
 ```
@@ -525,9 +540,9 @@ Hecho de feedback y controles:
 
 - [x] Recarga manual: botón táctil «R» (muestra el cargador y el progreso de la recarga) y tecla R en PC; no se puede mientras aturdido, congelado o interactuando. Los bots recargan cuando no ven a nadie
 - [x] Dos modos de disparo táctil: asistido (tocar sin arrastrar, apunta al rival visible más cercano y lo marca con una mira) y manual (arrastrar). Rifle y escopeta disparan al soltar en ambos; la pistola, mientras mantienes (asistido) o al llevar el joystick al borde (manual). La bala sale hacia el punto de mira y el Pawtner gira de golpe al disparar
-- [x] Menú principal (escena de inicio) con los 4 Pawtners de fondo: «Partida» (2v2 contra bots) y «Probar Pawtner» (modo práctica). La pausa ofrece Reanudar, Cambiar Pawtner y Menú principal; los resultados también llevan al menú
+- [x] Menú principal (escena de inicio) con el estilo de la skill `ui-expert` (`UiKit`, `UiIcons`): fondo lila dibujado por código, logo con patita y botones por orden de importancia: «Multijugador» (Wi‑Fi local) como botón principal, y debajo «Partida vs IA» (2v2 contra bots), «Probar Pawtner» (modo práctica) y «Ajustes», banda con la dificultad de los rivales y botones de ajustes e información en las esquinas. Sin Pawtners en 3D (con más personajes no cabrían). La pausa ofrece Reanudar, Cambiar Pawtner y Menú principal; los resultados también llevan al menú
 - [x] Configuración de la sala de pruebas (pausa → «Configurar sala»): por separado para rivales y compañero, si se mueven y si disparan/usan habilidades. Sin moverse ni atacar son blancos quietos (por defecto); sin atacar ignoran a los rivales y siguen su recorrido (blancos en movimiento); sin moverse pero atacando son torretas. Se aplica al momento y se guarda en el teléfono
-- [x] Minimapa arriba a la izquierda con la niebla de tu equipo: tu Pawtner (flecha hacia donde mira) y tu compañero siempre; rivales solo si tu equipo los ve; semilla caída, portador de la semilla y planta sembrada; macetas A y B. Respeta la misma visión que el juego (no revela a nadie oculto)
+- [x] Minimapa en la esquina superior izquierda (pausa y tienda a su derecha) con la niebla de tu equipo: tu Pawtner (flecha hacia donde mira) y tu compañero siempre; rivales solo si tu equipo los ve; semilla caída, portador de la semilla y planta sembrada; macetas A y B. Respeta la misma visión que el juego (no revela a nadie oculto)
 - [x] Selección de Pawtner rediseñada: abajo, un carrete de retratos cuadrados con la cabeza de cada Pawtner (renderizados con `tools/render_portraits.py` en `pawtners/portraits/`); arriba, el elegido en 3D a la izquierda (gira solo o arrastrando) y a la derecha su ficha (animal, rol, personalidad) y sus 4 habilidades con tecla, modo, coste y descripción; botón «Jugar con …» para confirmar
 - [x] Modo práctica para probar habilidades y mecánicas: misma partida, pero los bots se quedan quietos, sin disparar ni usar habilidades; quien muere reaparece a los 2 s (los bots donde estaban, tú en tu spawn) y no deja peluche; la ronda no termina por tiempo ni por eliminación (sí al florecer la semilla); compra de 5 s y tienda abierta durante toda la ronda; croquetas, cargas de C/Q/E y definitiva siempre al máximo
 - [x] Las balas no atraviesan obstáculos: salen a la altura de las manos (0,45 m), así que las coberturas bajas (0,6 m) también las tapan, y nacen en el centro del Pawtner para no atravesar un muro o una cobertura cuando se dispara pegado a ellos
@@ -569,7 +584,7 @@ Hecho de rendimiento e IA (29 de noviembre de 2026):
 - [x] Cobertura baja: quien está pegado a ella dispara por encima (las balas la ignoran en su primer 1,4 m); a quien se cubre detrás lo protege de disparos de lejos. Los bots no disparan a un rival tapado: lo esperan apuntando y asoman con pasitos laterales
 - [x] IA táctica: los atacantes esperan reunidos 4–12 s antes de entrar, a veces amagan una maceta y entran a la otra, y muchos se acercan caminando (en silencio); los defensores se reparten en una maceta (al azar) y un rotador entre las dos, y recuperan la planta juntos si hay tiempo. Plan de ataque igual para los dos equipos cuando tu Pawtner lo lleva un bot
 - [x] Balance medido con `tools/balance_sim.gd` (8 partidas de bots): atacantes 63 % → 57 %; duración media de la acción 13,7 s → 20,2 s; las rondas terminan por eliminación de cualquiera de los dos equipos o por planta arrancada
-- [x] Ping del dúo con menú radial: «Enemigo» (sobre el rival visible hacia donde miras), «Voy» (hacia donde apuntas) y «Cuidado» (donde estás). Botón amarillo a la izquierda en el móvil; botón central del ratón o tecla G en PC. Marca en el mundo y en el minimapa, sonido, y el compañero bot reacciona (va, revisa o se reagrupa) y responde
+- [x] ~~Ping del dúo con menú radial~~: se quitó (29-11-2026). En partidas tan rápidas no hacía falta; si vuelve, mejor como algo más simple
 - [x] Repetición de la última eliminación en el fin de ronda: cámara lenta con «fantasmas» de los Pawtners siguiendo a quien eliminó, trazos de los disparos y cartel «REPETICIÓN · X eliminó a Y»
 - [x] Precarga de letras solo en las combinaciones tamaño/contorno que se usan (menos memoria) y pings y trazos incluidos en el ensayo de carga
 - [x] Tienda con iconos en vez de texto: cada arma, escudo y habilidad dibujado en grande; barritas de daño y alcance en las armas, vida extra en los escudos y puntitos de carga en las habilidades; precio con una croqueta; ✓ si está equipado y flecha si se compró en la ronda (tocar devuelve); atenuada si no alcanza. Escudo y habilidades van lado a lado para que la tienda quepa en pantalla

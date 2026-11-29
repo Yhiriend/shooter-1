@@ -74,6 +74,25 @@ func can_manual_reload() -> bool:
 	return not is_reloading and ammo < data.magazine and o.can_act() and not o.frozen and not o.is_interacting
 
 
+## Segundos que le quedan a la recarga (para la instantánea de red).
+func reload_left() -> float:
+	return _reload_left if is_reloading else 0.0
+
+
+## En un cliente: munición y recarga según el anfitrión.
+func set_remote_state(new_ammo: int, reloading: bool, left: float) -> void:
+	if reloading and not is_reloading:
+		Sfx.at("reload", _owner_pawtner.global_position, -6.0)
+		reload_started.emit()
+	elif is_reloading and not reloading:
+		reload_finished.emit()
+	is_reloading = reloading
+	_reload_left = left
+	if new_ammo != ammo:
+		ammo = new_ammo
+		ammo_changed.emit(ammo, data.magazine)
+
+
 func start_reload() -> void:
 	if is_reloading or ammo == data.magazine:
 		return
@@ -84,7 +103,8 @@ func start_reload() -> void:
 
 
 func _prof_physics_process(delta: float) -> void:
-	if data == null or _owner_pawtner == null:
+	# En un cliente dispara el anfitrión (los tiros llegan por NetMatch).
+	if data == null or _owner_pawtner == null or Net.client:
 		return
 	_since_last_shot += delta
 	_cooldown = maxf(_cooldown - delta, 0.0)
@@ -126,6 +146,7 @@ func _fire() -> void:
 	var exclude: Array = [_owner_pawtner.get_rid()]
 	if Perception.current:
 		exclude = Perception.current.team_rids(_owner_pawtner.team)
+	var velocities := PackedVector3Array()
 	for i in data.pellets:
 		# Suma de dos uniformes: los disparos se concentran en el centro del cono.
 		var angle := (randf() + randf() - 1.0) * half_spread
@@ -137,6 +158,9 @@ func _fire() -> void:
 		p.falloff_start = data.falloff_start
 		p.falloff_min = data.falloff_min
 		get_tree().current_scene.add_child(p)
+		velocities.append(dir * data.projectile_speed)
+	if Net.is_host and NetMatch.current:
+		NetMatch.current.on_local_shot(_owner_pawtner, origin, velocities, data)
 
 	ammo -= 1
 	_cooldown = data.fire_interval

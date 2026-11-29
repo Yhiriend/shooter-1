@@ -9,6 +9,8 @@ var damage := 0.0
 ## Caída de daño (ver WeaponData.falloff_start / falloff_min).
 var falloff_start := 0.0
 var falloff_min := 1.0
+## En un cliente: solo se ve (el daño lo hace el proyectil del anfitrión).
+var visual_only := false
 
 var _max_range := 0.0
 
@@ -81,7 +83,7 @@ func _prof_physics_process(delta: float) -> void:
 	if not hit.is_empty():
 		# Pawtners, muros de bambú y vigías reciben daño; el resto solo frena el proyectil.
 		var target: Object = hit["collider"]
-		if target and target.has_method("take_damage"):
+		if target and target.has_method("take_damage") and not visual_only:
 			target.call("take_damage", damage * _falloff(_max_range - _range_left), shooter)
 		queue_free()
 		return

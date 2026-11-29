@@ -39,7 +39,7 @@ var frame_ms := 0.0
 var _map: HuertoLunar
 var _camera: TopDownCamera
 var _before := {}  # instance_id de los hijos del mapa antes del ensayo
-var _extra: Array = []  # nodos del ensayo que cuelgan de otros nodos (marcas de ping)
+var _extra: Array = []  # nodos del ensayo que cuelgan de otros nodos
 
 
 func run(map: HuertoLunar, camera: TopDownCamera, seed: MoonSeed) -> void:
@@ -141,10 +141,7 @@ func _rehearse_objective(center: Vector3, seed: MoonSeed) -> void:
 	if seed:
 		seed.drop(center + Vector3(-2.5, 0.0, -1.0))
 	Perception.current.call("_spawn_noise_ring", center + Vector3(0.0, 0.0, -2.5))
-	# Marcas de ping (texto 3D con su propio shader) y un trazo de la repetición.
-	if Pings.current:
-		for kind: int in Pings.Kind.values():
-			_extra.append(Pings.current.call("_marker", kind, center + Vector3(-3.0 + kind * 3.0, 0.0, 0.5)))
+	# Un trazo de la repetición.
 	var replay := _map.get_node_or_null("KillReplay")
 	if replay:
 		replay.call("_tracer", {"from": center + Vector3(-3, 0.45, 2), "dir": Vector3.RIGHT, "color": Color.WHITE, "range": 6.0})
@@ -166,6 +163,14 @@ func _warm_fonts() -> void:
 				if outline > 0:
 					canvas.draw_string_outline(font, Vector2(4, y), FONT_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline)
 				canvas.draw_string(font, Vector2(4, y), FONT_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+				y += 2.0
+		# Negrita de UiKit (pausa, ajustes, tienda).
+		var bold := UiKit.bold_font()
+		for outline: int in UiKit.BOLD_FONT_JOBS:
+			for size: int in UiKit.BOLD_FONT_JOBS[outline]:
+				if outline > 0:
+					canvas.draw_string_outline(bold, Vector2(4, y), FONT_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline)
+				canvas.draw_string(bold, Vector2(4, y), FONT_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
 				y += 2.0)
 	add_child(canvas)
 	await _frames(2)

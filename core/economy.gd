@@ -225,3 +225,31 @@ func _record(p: Pawtner) -> Dictionary:
 func _set_credits(p: Pawtner, value: int) -> void:
 	_credits[p] = clampi(value, 0, MAX_CREDITS)
 	credits_changed.emit(p, _credits[p])
+
+
+# --- Red (ver NetMatch) ---
+
+## Croquetas y compras de la ronda de `p`, para mandarlas a su teléfono: [croquetas, compras].
+func export_record(p: Pawtner) -> Array:
+	var out := {}
+	for key: String in _record(p):
+		var rec: Dictionary = _record(p)[key].duplicate(true)
+		if key == "weapon":
+			rec["data"] = WEAPONS.find(rec["data"])
+			rec["previous"] = WEAPONS.find(rec["previous"])
+		out[key] = rec
+	return [credits(p), out]
+
+
+## En un cliente: aplica lo que mandó el anfitrión (la tienda lo lee como siempre).
+func import_record(p: Pawtner, value: int, purchases: Dictionary) -> void:
+	var rec := {}
+	for key: String in purchases:
+		var r: Dictionary = purchases[key].duplicate(true)
+		if key == "weapon":
+			r["data"] = WEAPONS[clampi(int(r["data"]), 0, WEAPONS.size() - 1)]
+			r["previous"] = WEAPONS[clampi(int(r["previous"]), 0, WEAPONS.size() - 1)]
+		rec[key] = r
+	_purchases[p] = rec
+	_set_credits(p, value)
+	purchases_changed.emit(p)

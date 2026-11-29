@@ -17,6 +17,12 @@ const SETTINGS_PATH := "user://practice.cfg"
 ## Sala de pruebas: reaparición a los 2 s, recursos infinitos y bots configurables.
 static var practice := false
 
+## Al volver al menú tras una partida en línea, abre la sala directamente (sigue conectada).
+static var lobby_on_menu := false
+## Prueba de red: en línea, tu Pawtner también lo juega la IA (para probar con dos
+## instancias sin tocar nada).
+static var net_bot_test := false
+
 ## Sala de pruebas: qué pueden hacer los demás Pawtners. Por defecto, blancos quietos.
 static var enemies_move := false
 static var enemies_attack := false

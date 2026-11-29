@@ -5,7 +5,13 @@ extends Control
 ## caída o quién la lleva, y la planta sembrada. Nunca da información que el juego oculta.
 
 ## Esquina superior izquierda (debajo de los botones de pausa y tienda) y tamaño de cada celda.
-const TOP_LEFT := Vector2(20, 96)
+## En la esquina superior izquierda; los botones de pausa y tienda van a su derecha.
+const TOP_LEFT := Vector2(18, 18)
+
+
+## Primer x libre a la derecha del minimapa (para colocar los botones del HUD).
+static func right_x() -> float:
+	return TOP_LEFT.x + WIDTH_PX + 16.0
 ## Ancho del minimapa en píxeles; la escala por celda se ajusta al tamaño del mapa.
 const WIDTH_PX := 240.0
 
@@ -155,15 +161,6 @@ func _prof_draw_markers() -> void:
 	# Semilla caída (la ven ambos equipos).
 	if m.seed and m.seed.state == MoonSeed.State.DROPPED:
 		_diamond(_to_map(m.seed.global_position), 5.0, MoonSeed.COLOR)
-
-	# Marcas del dúo (ping).
-	if Pings.current:
-		for e in Pings.current.active:
-			if e["team"] != perception.local_team:
-				continue
-			var at := _to_map(e["pos"])
-			var col: Color = Pings.COLORS[e["kind"]]
-			_markers.draw_arc(at, 6.0 + sin(float(e["age"]) * 8.0) * 1.5, 0.0, TAU, 16, col, 2.5)
 
 	# Pawtners: tu dúo siempre; los rivales solo si tu equipo los ve.
 	for p in perception.pawtners:

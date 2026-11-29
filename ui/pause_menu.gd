@@ -3,8 +3,6 @@ extends Control
 ## Botón de pausa (arriba a la izquierda) y menú: Reanudar, Ajustes, Cambiar Pawtner o Menú principal.
 ## También se abre con Esc o con el botón «atrás» de Android.
 
-const PANEL_COLOR := Color(0.12, 0.09, 0.18, 0.85)
-
 var _button: Button
 var _panel: Control
 ## Panel abierto encima de la pausa (Ajustes o configuración de la sala), o null.
@@ -17,35 +15,43 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	_button = EndScreen._button("II", toggle)
-	_button.custom_minimum_size = Vector2(72, 64)
-	_button.position = Vector2(20, 20)
+	_button = UiKit.icon_button("pause", toggle)
+	# A la derecha del minimapa (que ocupa la esquina).
+	_button.position = Vector2(Minimap.right_x(), 18)
 	add_child(_button)
 
+	# Panel con estilo de la skill ui-expert: velo oscuro, cuadro lila, «Reanudar» como
+	# botón principal y el resto como secundarios, uno debajo de otro.
 	_panel = Control.new()
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panel.visible = false
 	add_child(_panel)
-	var back := ColorRect.new()
-	back.color = PANEL_COLOR
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_panel.add_child(back)
+	_panel.add_child(UiKit.shade())
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_panel.add_child(center)
+	var box := UiKit.panel_container(40, 30)
+	center.add_child(box)
 	var column := VBoxContainer.new()
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 20)
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_panel.add_child(column)
-	column.add_child(EndScreen._label("Pausa", 48))
-	var buttons := [EndScreen._button("Reanudar", toggle)]
+	column.add_theme_constant_override("separation", 12)
+	box.add_child(column)
+	column.add_child(UiKit.title("Pausa", 40))
+	column.add_child(UiKit.primary_button("Reanudar", "play", toggle))
+	var buttons: Array[Control] = []
 	if GameMode.practice:
-		buttons.append(EndScreen._button("Configurar sala", _open_practice_settings))
-	buttons.append(EndScreen._button("Ajustes", _open_settings))
-	buttons.append(EndScreen._button("Cambiar Pawtner", _change_pawtner))
-	buttons.append(EndScreen._button("Menú principal", func() -> void: GameMode.go_to_menu(get_tree())))
+		buttons.append(UiKit.secondary_button("Configurar sala", "sliders", _open_practice_settings))
+	buttons.append(UiKit.secondary_button("Ajustes", "gear", _open_settings))
+	if Net.online:
+		# En línea la partida no se detiene y no se cambia de Pawtner a mitad.
+		buttons.append(UiKit.secondary_button("Salir de la partida", "home", func() -> void:
+			Net.leave()
+			GameMode.go_to_menu(get_tree())))
+	else:
+		buttons.append(UiKit.secondary_button("Cambiar Pawtner", "swap", _change_pawtner))
+		buttons.append(UiKit.secondary_button("Menú principal", "home", func() -> void: GameMode.go_to_menu(get_tree())))
 	for b in buttons:
-		var center := CenterContainer.new()
-		center.add_child(b)
-		column.add_child(center)
+		b.custom_minimum_size = Vector2(560, 72 if buttons.size() > 3 else 78)
+		column.add_child(b)
 
 
 func _process(_delta: float) -> void:
@@ -76,7 +82,8 @@ func _back() -> void:
 
 func toggle() -> void:
 	_panel.visible = not _panel.visible
-	get_tree().paused = _panel.visible
+	# En línea no se pausa: los demás siguen jugando.
+	get_tree().paused = _panel.visible and not Net.online
 
 
 ## Sala de pruebas: qué pueden hacer los demás Pawtners. Al cerrarla se vuelve a la pausa.

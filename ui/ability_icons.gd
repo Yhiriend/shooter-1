@@ -139,15 +139,6 @@ static func draw_symbol(ci: CanvasItem, symbol: String, c: Vector2, s: float) ->
 			_rect(ci, c + Vector2(0, -s * 0.25), Vector2(s * 0.25, s * 0.35), Color.WHITE)
 		"rescue":
 			_heart(ci, c, s * 0.85, Color(1.0, 0.55, 0.65))
-		"ping":
-			# Marcador de mapa: gota invertida con un punto.
-			var tip := c + Vector2(0, s * 0.95)
-			var pts := [tip]
-			for i in 13:
-				var a := PI * 0.85 - i * (PI * 1.7 / 12.0)
-				pts.append(c + Vector2(cos(a), -sin(a) - 0.15) * s * 0.62)
-			_poly(ci, pts, Color(1.0, 0.85, 0.35))
-			ci.draw_circle(c + Vector2(0, -s * 0.15), s * 0.22, OUTLINE)
 
 
 static func _yarn(ci: CanvasItem, c: Vector2, s: float) -> void:

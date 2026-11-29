@@ -8,9 +8,8 @@ extends Control
 const TITLE_SIZE := 30
 const SECTION_SIZE := 22
 
-const PANEL_COLOR := Color(0.16, 0.12, 0.24, 0.98)
-const ACCENT := Color(0.78, 0.55, 1.0)
-const TEXT_DIM := Color(0.75, 0.72, 0.82)
+const ACCENT := UiKit.ACCENT
+const TEXT_DIM := UiKit.TEXT_SOFT
 
 var touch_controls: TouchControls
 
@@ -21,7 +20,7 @@ var _spent_label: Label
 var _weapon_cards: Array[ShopCard] = []
 ## Índice 0 = «Sin escudo»; 1.. = Economy.SHIELDS.
 var _shield_cards: Array[ShopCard] = []
-var _toggle: Button
+var _toggle: UiKit.KitButton
 ## Hay cambios tuyos (croquetas, compras) sin reflejar en la tienda.
 var _dirty := false
 var _abilities_row: HBoxContainer
@@ -79,20 +78,16 @@ func _set_open(open: bool) -> void:
 # --- Construcción ---
 
 func _build() -> void:
-	_panel = PanelContainer.new()
-	_panel.add_theme_stylebox_override("panel", _box(PANEL_COLOR, 24))
+	# Estilo de la skill ui-expert (cuadro lila, negrita, botón principal lila).
+	_panel = UiKit.panel_container(22, 18)
 	add_child(_panel)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 22)
-	_panel.add_child(margin)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
-	margin.add_child(column)
+	_panel.add_child(column)
 
 	# Cabecera: título a la izquierda, croquetas a la derecha.
 	var header := HBoxContainer.new()
@@ -136,27 +131,18 @@ func _build() -> void:
 	_abilities_row.add_theme_constant_override("separation", 10)
 	abilities_col.add_child(_abilities_row)
 
-	var done := Button.new()
-	done.text = "Listo"
-	done.focus_mode = Control.FOCUS_NONE
-	done.custom_minimum_size = Vector2(0, 52)
-	done.add_theme_font_size_override("font_size", TITLE_SIZE - 4)
-	for state in ["normal", "hover", "pressed"]:
-		done.add_theme_stylebox_override(state, _box(ACCENT.darkened(0.35 if state == "normal" else 0.2), 16))
-	done.pressed.connect(_set_open.bind(false))
+	var done := UiKit.choice_button("Listo", _set_open.bind(false), Vector2(0, 60))
+	done.font_size = 26
+	done.set_selected(true)
 	column.add_child(done)
 
-	_toggle = Button.new()
-	_toggle.text = "Tienda"
-	_toggle.focus_mode = Control.FOCUS_NONE
-	_toggle.custom_minimum_size = Vector2(180, 64)
-	_toggle.add_theme_font_size_override("font_size", TITLE_SIZE - 4)
-	for state in ["normal", "hover", "pressed"]:
-		_toggle.add_theme_stylebox_override(state, _box(ACCENT.darkened(0.35), 16))
-	_toggle.pressed.connect(_set_open.bind(true))
+	_toggle = UiKit.secondary_button("Tienda", "bag", _set_open.bind(true))
+	_toggle.custom_minimum_size = Vector2(196, 72)
+	_toggle.font_size = 24
+	_toggle.chevron = false
 	add_child(_toggle)
-	# A la derecha del botón de pausa (20, 20; 72 de ancho), sin taparse con él.
-	_toggle.position = Vector2(108, 20)
+	# A la derecha del botón de pausa, que va a la derecha del minimapa (72 de ancho + margen).
+	_toggle.position = Vector2(Minimap.right_x() + 84.0, 18)
 
 
 func _card(callback: Callable) -> ShopCard:
@@ -166,11 +152,7 @@ func _card(callback: Callable) -> ShopCard:
 
 
 func _label(text: String, font_size: int, color: Color) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", color)
-	return l
+	return UiKit.label(text, font_size, color)
 
 
 # --- Estado ---
@@ -248,17 +230,51 @@ func _refresh_abilities(p: Pawtner, eco: Economy) -> void:
 
 
 func _on_ability_pressed(slot: String) -> void:
+	_purchase("ability", ["C", "Q", "E"].find(slot))
+
+
+## Compra o devuelve. En un cliente la pide al anfitrión (la respuesta llega con las
+## croquetas y compras actualizadas, ver NetMatch); si no, la aplica aquí.
+func _purchase(category: String, arg: int) -> void:
 	Sfx.ui("click", -6.0)
 	var m := MatchManager.current
-	if m == null or not m.is_buy_phase():
+	if m == null or m.player == null or not m.is_buy_phase():
 		return
-	var p := m.player
-	var a := p.kit.ability(slot)
-	if p.kit.charges.get(slot, 0) >= a.max_charges:
-		m.economy.sell_ability(p, slot)
+	if Net.online:
+		Net.send_action("shop", [category, arg])
 	else:
-		m.economy.buy_ability(p, slot)
+		apply_purchase(m, m.player, category, arg)
 	_refresh()
+
+
+## Aplica una compra de la tienda a `p`: tocar lo comprado lo devuelve; elegir otra cosa de la
+## misma sección la reemplaza. `arg`: arma (índice en Economy.WEAPONS), escudo (-1 = sin
+## escudo) o habilidad (0 = C, 1 = Q, 2 = E).
+static func apply_purchase(m: MatchManager, p: Pawtner, category: String, arg: int) -> void:
+	if not m.is_buy_phase() or not p.is_alive:
+		return
+	var eco := m.economy
+	match category:
+		"weapon":
+			var data := Economy.WEAPONS[clampi(arg, 0, Economy.WEAPONS.size() - 1)]
+			if eco.bought_weapon(p) == data:
+				eco.sell_weapon(p)
+			else:
+				eco.buy_weapon(p, data)
+		"shield":
+			if arg < 0 or eco.bought_shield(p) == arg:
+				eco.sell_shield(p)
+			else:
+				eco.buy_shield(p, clampi(arg, 0, Economy.SHIELDS.size() - 1))
+		"ability":
+			var slot: String = ["C", "Q", "E"][clampi(arg, 0, 2)]
+			var a := p.kit.ability(slot)
+			if a == null:
+				return
+			if p.kit.charges.get(slot, 0) >= a.max_charges:
+				eco.sell_ability(p, slot)
+			else:
+				eco.buy_ability(p, slot)
 
 
 ## Daño por disparo para la barrita de la tarjeta (0..1): 100 = mata de un disparo. Con raíz
@@ -270,39 +286,9 @@ func _weapon_damage(data: WeaponData) -> float:
 # --- Acciones ---
 
 func _on_weapon_pressed(i: int) -> void:
-	Sfx.ui("click", -6.0)
-	var m := MatchManager.current
-	if m == null or not m.is_buy_phase():
-		return
-	var data := Economy.WEAPONS[i]
-	if m.economy.bought_weapon(m.player) == data:
-		m.economy.sell_weapon(m.player)
-	else:
-		m.economy.buy_weapon(m.player, data)
-	_refresh()
+	_purchase("weapon", i)
 
 
 ## `i` = -1 para «Sin escudo».
 func _on_shield_pressed(i: int) -> void:
-	Sfx.ui("click", -6.0)
-	var m := MatchManager.current
-	if m == null or not m.is_buy_phase():
-		return
-	if i < 0 or m.economy.bought_shield(m.player) == i:
-		m.economy.sell_shield(m.player)
-	else:
-		m.economy.buy_shield(m.player, i)
-	_refresh()
-
-
-func _box(color: Color, radius: int, border := Color.TRANSPARENT, border_width := 0) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.set_corner_radius_all(radius)
-	box.border_color = border
-	box.set_border_width_all(border_width)
-	box.content_margin_left = 14
-	box.content_margin_right = 14
-	box.content_margin_top = 8
-	box.content_margin_bottom = 8
-	return box
+	_purchase("shield", i)

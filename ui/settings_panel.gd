@@ -5,113 +5,110 @@ extends Control
 
 signal closed
 
-const PANEL_COLOR := Color(0.12, 0.09, 0.18, 0.97)
-const ACCENT := Color(0.78, 0.55, 1.0)
-const ON_COLOR := Color(0.45, 0.8, 0.55)
-const OFF_COLOR := Color(0.38, 0.29, 0.54)
-const TEXT_DIM := Color(0.75, 0.71, 0.85)
-
 ## Abierto durante una partida: la dificultad se aplicará en la siguiente.
 var in_match := false
 
-var _difficulty_buttons: Array[Button] = []
-var _quality_buttons: Array[Button] = []
-var _stats_button: Button
-var _fps_button: Button
+var _difficulty_buttons: Array[UiKit.KitButton] = []
+var _quality_buttons: Array[UiKit.KitButton] = []
+var _stats_button: UiKit.KitButton
+var _fps_button: UiKit.KitButton
 
 
+## Estilo de la skill ui-expert: velo, cuadro lila y dos columnas (dificultad y calidad a la
+## izquierda; interruptores y volúmenes a la derecha) para que quepa en 1280 × 720.
 func _ready() -> void:
 	Settings.ensure_loaded()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var back := ColorRect.new()
-	back.color = PANEL_COLOR
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(back)
-
+	add_child(UiKit.shade())
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	var box := UiKit.panel_container(36, 24)
+	center.add_child(box)
 	var column := VBoxContainer.new()
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 10)
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(column)
-	column.add_child(EndScreen._label("Ajustes", 44))
+	column.add_theme_constant_override("separation", 14)
+	box.add_child(column)
+	column.add_child(UiKit.title("Ajustes", 40))
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 40)
+	column.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 10)
+	cols.add_child(left)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	cols.add_child(right)
 
 	# Dificultad de los bots rivales.
-	column.add_child(EndScreen._label("Dificultad de los rivales", 24, ACCENT))
+	left.add_child(UiKit.section("Dificultad de los rivales"))
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 16)
-	column.add_child(row)
+	row.add_theme_constant_override("separation", 12)
+	left.add_child(row)
 	for i in Settings.DIFFICULTY_NAMES.size():
-		var b := EndScreen._button(Settings.DIFFICULTY_NAMES[i], _set_difficulty.bind(i))
-		b.custom_minimum_size = Vector2(190, 62)
-		b.add_theme_font_size_override("font_size", 24)
+		var b := UiKit.choice_button(Settings.DIFFICULTY_NAMES[i], _set_difficulty.bind(i), Vector2(150, 62))
 		row.add_child(b)
 		_difficulty_buttons.append(b)
-	var note := "Tu compañero bot juega siempre en Normal."
+	left.add_child(UiKit.label("Tu compañero bot juega siempre en Normal.", 17, UiKit.TEXT_SOFT))
 	if in_match:
-		note += " El cambio se aplica en la próxima partida."
-	column.add_child(EndScreen._label(note, 17, TEXT_DIM))
+		left.add_child(UiKit.label("El cambio se aplica en la próxima partida.", 17, UiKit.TEXT_SOFT))
 
 	# Calidad gráfica (Auto la mide el dispositivo en la pantalla de carga).
-	column.add_child(EndScreen._label("Calidad gráfica", 24, ACCENT))
-	var qrow := HBoxContainer.new()
-	qrow.alignment = BoxContainer.ALIGNMENT_CENTER
-	qrow.add_theme_constant_override("separation", 12)
-	column.add_child(qrow)
+	left.add_child(UiKit.section("Calidad gráfica"))
+	var qgrid := GridContainer.new()
+	qgrid.columns = 2
+	qgrid.add_theme_constant_override("h_separation", 12)
+	qgrid.add_theme_constant_override("v_separation", 12)
+	left.add_child(qgrid)
 	for i in Settings.QUALITY_NAMES.size():
-		var b := EndScreen._button(Settings.QUALITY_NAMES[i], _set_quality.bind(i))
-		b.custom_minimum_size = Vector2(170 if i > 0 else 210, 56)
-		b.add_theme_font_size_override("font_size", 22)
-		qrow.add_child(b)
+		var b := UiKit.choice_button(Settings.QUALITY_NAMES[i], _set_quality.bind(i), Vector2(231, 58))
+		qgrid.add_child(b)
 		_quality_buttons.append(b)
 
-	# Límite de FPS y contador de rendimiento, lado a lado.
-	var toggles := HBoxContainer.new()
-	toggles.alignment = BoxContainer.ALIGNMENT_CENTER
-	toggles.add_theme_constant_override("separation", 16)
-	column.add_child(toggles)
-	_fps_button = EndScreen._button("", _toggle_fps_limit)
-	_stats_button = EndScreen._button("", _toggle_stats)
-	for b: Button in [_fps_button, _stats_button]:
-		b.custom_minimum_size = Vector2(340, 56)
-		b.add_theme_font_size_override("font_size", 21)
-		toggles.add_child(b)
+	# Límite de FPS y contador de rendimiento.
+	right.add_child(UiKit.section("Pantalla"))
+	_fps_button = UiKit.choice_button("", _toggle_fps_limit, Vector2(420, 58))
+	_stats_button = UiKit.choice_button("", _toggle_stats, Vector2(420, 58))
+	right.add_child(_fps_button)
+	right.add_child(_stats_button)
 
 	# Volúmenes.
-	column.add_child(_slider_row("Música", Settings.music_volume, func(v: float) -> void:
+	right.add_child(UiKit.section("Sonido"))
+	right.add_child(_slider_row("Música", Settings.music_volume, func(v: float) -> void:
 		Settings.music_volume = v
 		Settings.apply_audio()))
-	column.add_child(_slider_row("Efectos", Settings.sfx_volume, func(v: float) -> void:
+	right.add_child(_slider_row("Efectos", Settings.sfx_volume, func(v: float) -> void:
 		Settings.sfx_volume = v
 		Settings.apply_audio()
 		Sfx.ui("click", -6.0)))
 
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 6)
-	column.add_child(gap)
 	var done := CenterContainer.new()
-	done.add_child(EndScreen._button("Listo", close))
+	var done_button := UiKit.secondary_button("Listo", "check", close)
+	done_button.chevron = false
+	done.add_child(done_button)
 	column.add_child(done)
 	_refresh()
 
 
 func _slider_row(label: String, value: float, on_change: Callable) -> Control:
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 18)
-	var name_label := EndScreen._label(label, 22)
-	name_label.custom_minimum_size = Vector2(120, 0)
+	row.add_theme_constant_override("separation", 14)
+	var name_label := UiKit.label(label, 21)
+	name_label.custom_minimum_size = Vector2(96, 0)
 	row.add_child(name_label)
 	var slider := HSlider.new()
 	slider.min_value = 0.0
 	slider.max_value = 1.0
 	slider.step = 0.05
 	slider.value = value
-	slider.custom_minimum_size = Vector2(340, 40)
+	slider.custom_minimum_size = Vector2(240, 44)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.focus_mode = Control.FOCUS_NONE
-	var percent := EndScreen._label("%d %%" % roundi(value * 100.0), 20, TEXT_DIM)
-	percent.custom_minimum_size = Vector2(70, 0)
+	UiKit.style_slider(slider)
+	var percent := UiKit.label("%d %%" % roundi(value * 100.0), 19, UiKit.TEXT_SOFT)
+	percent.custom_minimum_size = Vector2(66, 0)
+	percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	slider.value_changed.connect(func(v: float) -> void:
 		percent.text = "%d %%" % roundi(v * 100.0)
 		on_change.call(v))
@@ -153,23 +150,14 @@ func _toggle_stats() -> void:
 
 func _refresh() -> void:
 	for i in _difficulty_buttons.size():
-		_paint(_difficulty_buttons[i], i == Settings.difficulty)
+		_difficulty_buttons[i].set_selected(i == Settings.difficulty)
 	for i in _quality_buttons.size():
-		_paint(_quality_buttons[i], i == Settings.quality)
-	_quality_buttons[0].text = "Auto (%s)" % Settings.QUALITY_NAMES[Settings.auto_quality]
-	_fps_button.text = "Máximo 60 FPS:  %s" % ("Sí" if Settings.limit_fps else "No")
-	_paint(_fps_button, Settings.limit_fps)
-	_stats_button.text = "Mostrar FPS y ping:  %s" % ("Sí" if Settings.show_stats else "No")
-	_paint(_stats_button, Settings.show_stats)
-
-
-## Botón encendido (verde) o apagado (lila oscuro).
-func _paint(b: Button, on: bool) -> void:
-	var style := (b.get_theme_stylebox("normal") as StyleBoxFlat).duplicate() as StyleBoxFlat
-	style.bg_color = ON_COLOR.darkened(0.35) if on else OFF_COLOR.darkened(0.2)
-	style.border_color = ON_COLOR if on else ACCENT
-	for state in ["normal", "hover", "pressed"]:
-		b.add_theme_stylebox_override(state, style)
+		_quality_buttons[i].set_selected(i == Settings.quality)
+	_quality_buttons[0].set_label("Auto (%s)" % Settings.QUALITY_NAMES[Settings.auto_quality])
+	_fps_button.set_label("Máximo 60 FPS:  %s" % ("Sí" if Settings.limit_fps else "No"))
+	_fps_button.set_selected(Settings.limit_fps)
+	_stats_button.set_label("Mostrar FPS y ping:  %s" % ("Sí" if Settings.show_stats else "No"))
+	_stats_button.set_selected(Settings.show_stats)
 
 
 func close() -> void:

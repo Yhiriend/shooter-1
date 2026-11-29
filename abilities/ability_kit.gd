@@ -23,6 +23,8 @@ const SETUP_BLOCKED: Array[AbilityData.Effect] = [
 var character: CharacterData
 var charges := {"C": 0, "Q": 0, "E": 0}
 var ult_points := 0
+## Punto al que se lanzó la última habilidad (NetMatch lo manda a los clientes).
+var last_target := Vector3.ZERO
 
 var _pawtner: Pawtner
 var _kills_for_recharge := 0
@@ -108,6 +110,7 @@ func cast(slot: String, aim_point: Vector3) -> bool:
 	if _pawtner.setup_lock and m:
 		# Lo que se coloca en la compra se queda dentro de tu zona.
 		target = HuertoLunar.current.clamp_to_setup_zone(m.role_of(_pawtner), target)
+	last_target = target
 	var result := AbilityEffects.cast(_pawtner, a, target)
 	if result == AbilityEffects.CastResult.FAILED:
 		return false
@@ -121,3 +124,15 @@ func cast(slot: String, aim_point: Vector3) -> bool:
 	Sfx.ability(a.effect, slot == "X", _pawtner.global_position)
 	ability_cast.emit(slot, a)
 	return true
+
+
+## En un cliente: repite como efecto visual una habilidad que lanzó el anfitrión (el daño,
+## las cargas y la economía los decide él).
+func cast_mirror(slot: String, target: Vector3) -> void:
+	var a := ability(slot)
+	if a == null or _pawtner == null:
+		return
+	last_target = target
+	AbilityEffects.cast(_pawtner, a, target)
+	Sfx.ability(a.effect, slot == "X", _pawtner.global_position)
+	ability_cast.emit(slot, a)

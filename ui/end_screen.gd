@@ -58,6 +58,19 @@ func _ready() -> void:
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 24)
 	column.add_child(buttons)
+	if Net.online:
+		# En línea: el anfitrión decide la revancha o la vuelta a la sala; los demás esperan.
+		if Net.is_host:
+			buttons.add_child(_button("Revancha", func() -> void:
+				queue_free()
+				m.rematch()))
+			buttons.add_child(_button("Volver a la sala", Net.back_to_lobby))
+		else:
+			buttons.add_child(_label("Esperando al anfitrión…", 22, Color(0.75, 0.71, 0.85)))
+		buttons.add_child(_button("Salir", func() -> void:
+			Net.leave()
+			GameMode.go_to_menu(get_tree())))
+		return
 	buttons.add_child(_button("Revancha", func() -> void:
 		queue_free()
 		m.rematch()))

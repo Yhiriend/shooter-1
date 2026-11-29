@@ -8,11 +8,11 @@ extends Button
 
 const SIZE := Vector2(140, 118)
 const ICON_RADIUS := 27.0
-const CARD_COLOR := Color(0.28, 0.22, 0.40)
-const CARD_HOVER := Color(0.36, 0.28, 0.50)
-const CARD_DIM := Color(0.20, 0.17, 0.26)
-const CARD_BOUGHT := Color(0.42, 0.28, 0.58)
-const ACCENT := Color(0.78, 0.55, 1.0)
+const CARD_COLOR := UiKit.SECONDARY
+const CARD_HOVER := Color(0.35, 0.25, 0.58)
+const CARD_DIM := Color(0.2, 0.15, 0.32)
+const CARD_BOUGHT := Color(0.46, 0.28, 0.74)
+const ACCENT := UiKit.ACCENT
 const EQUIPPED := Color(0.45, 0.85, 0.55)
 const TEXT := Color(1, 1, 1)
 const TEXT_DIM := Color(0.75, 0.72, 0.82)
@@ -55,21 +55,17 @@ func _apply_style() -> void:
 	var bought: bool = _data.get("bought", false)
 	var equipped: bool = _data.get("equipped", false)
 	var base := CARD_BOUGHT if bought else CARD_COLOR
-	var border := ACCENT if bought else (EQUIPPED if equipped else Color.TRANSPARENT)
-	var width := 4 if bought or equipped else 0
+	var border := ACCENT if bought else (EQUIPPED if equipped else UiKit.SECONDARY_BORDER)
+	var width := 4 if bought or equipped else 2
 	add_theme_stylebox_override("normal", _box(base, border, width))
 	add_theme_stylebox_override("hover", _box(base.lightened(0.08) if bought else CARD_HOVER, border, width))
 	add_theme_stylebox_override("pressed", _box(CARD_HOVER.lightened(0.1), border, width))
 	add_theme_stylebox_override("disabled", _box(CARD_DIM, Color.TRANSPARENT, 0))
 
 
+## Esquinas redondeadas y canto inferior más grueso (relieve de la skill ui-expert).
 static func _box(color: Color, border: Color, width: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = color
-	box.set_corner_radius_all(16)
-	box.border_color = border
-	box.set_border_width_all(width)
-	return box
+	return UiKit.box(color, 18, border, width, maxi(width, 2) + 4)
 
 
 func _draw() -> void:

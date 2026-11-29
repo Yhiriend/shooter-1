@@ -31,7 +31,7 @@ func _ready() -> void:
 		body.radius = 0.4
 		body.height = 0.8
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Pawtner.TEAM_COLORS[pawtner.team].lerp(Color.WHITE, 0.35)
+		mat.albedo_color = Pawtner.TEAM_COLORS[Pawtner.color_index(pawtner.team)].lerp(Color.WHITE, 0.35)
 		body.material = mat
 		var mi := MeshInstance3D.new()
 		mi.mesh = body
@@ -44,7 +44,7 @@ func _ready() -> void:
 	torus.inner_radius = 0.48
 	torus.outer_radius = 0.56
 	ring.mesh = torus
-	ring.material_override = Fx.flat_material(Pawtner.TEAM_COLORS[pawtner.team])
+	ring.material_override = Fx.flat_material(Pawtner.TEAM_COLORS[Pawtner.color_index(pawtner.team)])
 	ring.scale = Vector3(1.0, 0.3, 1.0)
 	ring.position.y = 0.03
 	add_child(ring)

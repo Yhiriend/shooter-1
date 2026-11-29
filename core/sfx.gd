@@ -261,12 +261,6 @@ func _build_sounds() -> void:
 	_tone(b, 0.14, 0.06, 700.0, 900.0, 0.15, "square", 0.002, 2.0)
 	_built["reload"] = _wav(b)
 
-	# Ping del dúo: dos notas cortas que suben (se oye bien sin tapar el combate).
-	b = _buf(0.26)
-	_tone(b, 0.0, 0.1, 880.0, 880.0, 0.32, "sine", 0.004, 3.0)
-	_tone(b, 0.09, 0.15, 1320.0, 1320.0, 0.32, "sine", 0.004, 3.0)
-	_built["ping"] = _wav(b)
-
 	# Impactos y caídas.
 	b = _buf(0.1)
 	_tone(b, 0.0, 0.09, 260.0, 150.0, 0.6, "tri", 0.002, 1.5)

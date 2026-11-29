@@ -190,7 +190,6 @@ func _prof_draw() -> void:
 
 	if _hurt_time > 0.0:
 		_draw_hurt(screen)
-	_draw_ping_ui(m, screen)
 
 	# Cegado (cascabel o siesta del bosque): la pantalla se vuelve blanca.
 	if m.player.is_blinded():
@@ -213,25 +212,6 @@ func _practice_bots_text() -> String:
 	if GameMode.enemies_attack:
 		return "rivales quietos que disparan"
 	return "rivales quietos"
-
-
-## Menú radial del ping mientras se arrastra, y el aviso de respuesta del compañero bot.
-func _draw_ping_ui(m: MatchManager, screen: Vector2) -> void:
-	var pc := m.player.get_node_or_null("PlayerController") as PlayerController
-	if pc and pc.ping_menu_open:
-		var c := pc.ping_menu_center
-		var options := {Pings.Kind.ENEMY: Vector2(0, -1), Pings.Kind.GOING: Vector2(1, 0), Pings.Kind.CAREFUL: Vector2(-1, 0)}
-		for kind: Pings.Kind in options:
-			var p: Vector2 = c + options[kind] * 105.0
-			var chosen := kind == pc.ping_menu_choice
-			var color: Color = Pings.COLORS[kind]
-			draw_circle(p, 44.0 if chosen else 38.0, COLOR_OUTLINE)
-			draw_circle(p, 40.0 if chosen else 34.0, color if chosen else Color(color, 0.55))
-			_text_centered(Pings.NAMES[kind], p + Vector2(0, 8), 20 if chosen else 18, COLOR_TEXT)
-	var pings := Pings.current
-	if pings and not pings.ack.is_empty():
-		var a := clampf((2.2 - float(pings.ack["age"])) / 0.4, 0.0, 1.0)
-		_text_centered(pings.ack["text"], Vector2(screen.x * 0.5, screen.y * 0.7), 26, Color(pings.ack["color"], a))
 
 
 func _team_color(team: int, me: int) -> Color:

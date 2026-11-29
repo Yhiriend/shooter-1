@@ -129,18 +129,3 @@ mouse_filter = 2
 script = ExtResource("3_button")
 text = "R"
 color = Color(0.95, 0.95, 0.95, 0.55)
-
-[node name="PingButton" type="Control" parent="."]
-layout_mode = 3
-anchors_preset = 2
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 40.0
-offset_top = -560.0
-offset_right = 130.0
-offset_bottom = -470.0
-grow_vertical = 0
-mouse_filter = 2
-script = ExtResource("3_button")
-color = Color(1, 0.85, 0.35, 0.6)
-drag_radius = 90.0

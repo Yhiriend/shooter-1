@@ -119,6 +119,11 @@ var _motion_on_end := Callable()
 
 ## false cuando está oculto por la niebla de guerra para el jugador local.
 var _revealed := true
+## En línea, en un cliente: este Pawtner lo controla este teléfono (se predice su
+## movimiento); los demás solo se dibujan con lo que manda el anfitrión (ver NetMatch).
+var net_local := false
+## En un cliente: el anfitrión dice que está bajo tierra (Excavar de Pip).
+var net_burrowing := false
 var _footstep_timer := 0.0
 var _protection_left := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -326,6 +331,9 @@ func _end_motion() -> void:
 # --- Bucle ---
 
 func _prof_physics_process(delta: float) -> void:
+	if Net.client:
+		_net_client_process(delta)
+		return
 	if not is_alive:
 		return
 	_tick_statuses(delta)
@@ -346,6 +354,11 @@ func _prof_physics_process(delta: float) -> void:
 		if _motion != Motion.NONE:
 			return
 
+	_locomotion(delta)
+
+
+## Mueve según la intención, gira hacia el punto de mira, anima y hace ruido al correr.
+func _locomotion(delta: float) -> void:
 	# La inclinación del joystick solo decide caminar o correr (lo hace el controlador).
 	var dir := Vector3(move_input.x, 0.0, move_input.y)
 	var can_move := not frozen and _stun_time <= 0.0 and _root_time <= 0.0
@@ -379,6 +392,68 @@ func _prof_physics_process(delta: float) -> void:
 	_emit_footsteps(delta)
 
 
+## En un cliente: el Pawtner propio se mueve al momento con la entrada de este teléfono
+## (predicción; NetMatch lo corrige) y pide habilidades al anfitrión. Los demás los coloca
+## NetMatch; aquí solo se animan y suenan sus pasos.
+func _net_client_process(delta: float) -> void:
+	if not is_alive:
+		return
+	_tick_statuses(delta)
+	if _motion != Motion.NONE:
+		# El movimiento especial lo simula el anfitrión: aquí solo se espera a que termine.
+		_motion_time += delta
+		if _motion_time >= _motion_duration:
+			_motion = Motion.NONE
+			_motion_on_end = Callable()
+			collision_mask = Layers.PAWTNER_MASK
+			_refresh_visual()
+		return
+	if net_local:
+		if wants_ability != "":
+			Net.send_action("ability", [wants_ability, ability_target, has_ability_target])
+			wants_ability = ""
+			has_ability_target = false
+		_locomotion(delta)
+	else:
+		_play_animation(move_state)
+		_emit_footsteps(delta)
+
+
+## En un cliente: altura del modelo (salto), ceguera y aturdimiento según el anfitrión.
+func set_net_status(height: float, blind: float, stun: float) -> void:
+	if _motion != Motion.LEAP:
+		_visual.position.y = height
+	_blind_time = blind
+	_stun_time = stun
+	if net_burrowing == _visual.visible and is_alive:
+		_refresh_visual()
+
+
+## Altura del modelo sobre el suelo (salto en arco), para la instantánea.
+func visual_height() -> float:
+	return _visual.position.y
+
+
+func stun_time_left() -> float:
+	return _stun_time
+
+
+## En un cliente: el anfitrión avisa de un impacto (destello, sonido y números de daño).
+func net_damaged(damage: float, absorbed: float, source: Pawtner) -> void:
+	Sfx.at("hit", global_position, -4.0)
+	if source and MatchManager.current and source == MatchManager.current.player:
+		Sfx.ui("hit_confirm", -10.0)
+	_flash_hit()
+	damaged.emit(damage, absorbed, source)
+	if DamageNumbers.current:
+		DamageNumbers.current.report(self, damage, absorbed, source)
+
+
+## En un cliente: el anfitrión avisa de una baja.
+func net_die(killer: Pawtner) -> void:
+	_die(killer)
+
+
 func _tick_statuses(delta: float) -> void:
 	_slow_time = maxf(_slow_time - delta, 0.0)
 	_spread_time = maxf(_spread_time - delta, 0.0)
@@ -389,7 +464,8 @@ func _tick_statuses(delta: float) -> void:
 
 
 func take_damage(amount: float, source: Pawtner) -> void:
-	if not is_alive or _protection_left > 0.0:
+	# En un cliente el daño lo decide el anfitrión (llega con net_damaged).
+	if not is_alive or _protection_left > 0.0 or Net.client:
 		return
 	var damage := amount
 	if shield > 0.0:
@@ -444,7 +520,7 @@ func _collect_flash_meshes(node: Node) -> void:
 
 
 func heal(amount: float) -> void:
-	if not is_alive:
+	if not is_alive or Net.client:
 		return
 	health = minf(health + amount, max_health)
 	health_changed.emit(health, shield)
@@ -513,7 +589,7 @@ func _clear_statuses() -> void:
 func _prof_die(killer: Pawtner) -> void:
 	Sfx.at("death", global_position, 2.0)
 	# Muerte tierna: se desinfla en una nube de pelusa (sin sangre).
-	var fluff := (character.body_color if character else TEAM_COLORS[team]).lerp(Color.WHITE, 0.4)
+	var fluff := (character.body_color if character else TEAM_COLORS[color_index(team)]).lerp(Color.WHITE, 0.4)
 	Fx.burst(global_position + Vector3.UP * 0.7, fluff, {"amount": 26, "radius": 0.4, "speed": Vector2(1.0, 2.5),
 		"gravity": Vector3(0, 0.6, 0), "damping": 1.5, "size": Vector2(0.18, 0.34), "lifetime": 1.1,
 		"color2": Color.WHITE, "team": team})
@@ -531,7 +607,7 @@ func _prof_die(killer: Pawtner) -> void:
 
 
 func _refresh_visual() -> void:
-	_visual.visible = is_alive and _revealed and _motion != Motion.BURROW
+	_visual.visible = is_alive and _revealed and _motion != Motion.BURROW and not net_burrowing
 
 
 func _face_aim(delta: float) -> void:
@@ -557,11 +633,19 @@ func _emit_footsteps(delta: float) -> void:
 		Sfx.at("step", global_position, -14.0, 0.2)
 
 
+## Color del equipo: sin conexión, por número de equipo; en línea, el tuyo siempre se ve como
+## el equipo 0 sin conexión y el rival como el 1, estés en el equipo que estés.
+static func color_index(of_team: int) -> int:
+	if Net.online:
+		return 0 if of_team == Net.local_team else 1
+	return of_team
+
+
 func _apply_team_color() -> void:
 	var ring := $Visual/Ring as MeshInstance3D
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = TEAM_COLORS[team]
+	mat.albedo_color = TEAM_COLORS[color_index(team)]
 	ring.material_override = mat
 
 
