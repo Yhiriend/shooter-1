@@ -124,6 +124,13 @@ var _revealed := true
 var net_local := false
 ## En un cliente: el anfitrión dice que está bajo tierra (Excavar de Pip).
 var net_burrowing := false
+## En el anfitrión, jugador remoto: seguir la posición que manda su teléfono (NetController).
+var net_follow := false
+var net_follow_pos := Vector3.ZERO
+var net_follow_rot := 0.0
+## Sube cada vez que el anfitrión recoloca al Pawtner (aparecer, rescate, movimiento
+## especial): así el teléfono del jugador sabe que debe tomar la posición del anfitrión.
+var net_epoch := 0
 var _footstep_timer := 0.0
 var _protection_left := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -287,6 +294,7 @@ func start_leap(to: Vector3, seconds: float, on_land: Callable) -> void:
 
 
 func _begin_motion(kind: Motion, from: Vector3, to: Vector3, seconds: float, on_end: Callable) -> void:
+	net_epoch += 1
 	_motion = kind
 	_motion_from = from
 	_motion_to = Vector3(to.x, from.y, to.z)
@@ -317,6 +325,7 @@ func _update_motion(delta: float) -> void:
 
 
 func _end_motion() -> void:
+	net_epoch += 1
 	var on_end := _motion_on_end
 	_motion = Motion.NONE
 	_motion_on_end = Callable()
@@ -359,6 +368,9 @@ func _prof_physics_process(delta: float) -> void:
 
 ## Mueve según la intención, gira hacia el punto de mira, anima y hace ruido al correr.
 func _locomotion(delta: float) -> void:
+	if net_follow and not frozen and _stun_time <= 0.0 and _root_time <= 0.0:
+		_follow_net(delta)
+		return
 	# La inclinación del joystick solo decide caminar o correr (lo hace el controlador).
 	var dir := Vector3(move_input.x, 0.0, move_input.y)
 	var can_move := not frozen and _stun_time <= 0.0 and _root_time <= 0.0
@@ -388,6 +400,24 @@ func _locomotion(delta: float) -> void:
 		move_state = MoveState.WALK
 	else:
 		move_state = MoveState.RUN
+	_play_animation(move_state)
+	_emit_footsteps(delta)
+
+
+## En el anfitrión: va hacia donde lo puso el teléfono de su jugador, chocando con lo mismo
+## que chocaría allí (con un tope de velocidad, para no aceptar saltos raros).
+func _follow_net(delta: float) -> void:
+	var to := net_follow_pos - global_position
+	to.y = 0.0
+	var step := to.limit_length(run_speed * 2.0 * delta)
+	velocity.x = step.x / delta
+	velocity.z = step.z / delta
+	velocity.y = 0.0 if is_on_floor() else velocity.y - _gravity * delta
+	move_and_slide()
+	rotation.y = net_follow_rot
+	var moving := move_input != Vector2.ZERO
+	move_state = MoveState.STILL if not moving else (MoveState.WALK if wants_walk else MoveState.RUN)
+	is_aiming_fine = wants_aim_fine
 	_play_animation(move_state)
 	_emit_footsteps(delta)
 
@@ -528,6 +558,7 @@ func heal(amount: float) -> void:
 
 ## Reaparece con vida completa. `protect` da unos segundos de invulnerabilidad.
 func respawn_at(pos: Vector3, protect := true) -> void:
+	net_epoch += 1
 	global_position = pos
 	reset_physics_interpolation()
 	velocity = Vector3.ZERO
@@ -549,6 +580,7 @@ func respawn_at(pos: Vector3, protect := true) -> void:
 
 ## Vuelve a la vida con `hp` de vida y sin escudo, donde está su cuerpo.
 func revive(hp: float) -> void:
+	net_epoch += 1
 	health = hp
 	shield = 0.0
 	is_alive = true

@@ -22,6 +22,7 @@ var _difficulty_buttons: Array[UiKit.KitButton] = []
 var _start_button: UiKit.KitButton
 var _wait_label: Label
 var _connecting := false
+var _name_edits: Array[LineEdit] = []
 
 
 func _ready() -> void:
@@ -71,6 +72,8 @@ func _build_search() -> Control:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(sub)
 
+	column.add_child(_name_row())
+
 	var create := UiKit.primary_button("Crear sala", "wifi", _create_room)
 	var cc := CenterContainer.new()
 	cc.add_child(create)
@@ -89,16 +92,7 @@ func _build_search() -> Control:
 	row.add_theme_constant_override("separation", 12)
 	column.add_child(row)
 	row.add_child(UiKit.label("IP del anfitrión:", 19, UiKit.TEXT_SOFT))
-	_ip_edit = LineEdit.new()
-	_ip_edit.placeholder_text = "192.168.1.20"
-	_ip_edit.custom_minimum_size = Vector2(260, 56)
-	_ip_edit.add_theme_font_override("font", UiKit.bold_font())
-	_ip_edit.add_theme_font_size_override("font_size", 22)
-	var style := UiKit.box(UiKit.PILL, 16, UiKit.SECONDARY_BORDER, 2)
-	style.content_margin_left = 16
-	style.content_margin_right = 16
-	_ip_edit.add_theme_stylebox_override("normal", style)
-	_ip_edit.add_theme_stylebox_override("focus", style)
+	_ip_edit = _line_edit("192.168.1.20", 260)
 	row.add_child(_ip_edit)
 	var join := UiKit.choice_button("Unirse", func() -> void: _join(_ip_edit.text.strip_edges()), Vector2(150, 56))
 	row.add_child(join)
@@ -111,12 +105,49 @@ func _build_search() -> Control:
 	return column
 
 
+## Campo «Tu nombre»: lo ven los demás sobre tu Pawtner (vacío = el nombre del personaje).
+func _name_row() -> Control:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	row.add_child(UiKit.label("Tu nombre:", 19, UiKit.TEXT_SOFT))
+	var edit := _line_edit("Opcional", 300)
+	Settings.ensure_loaded()
+	edit.text = Settings.player_name
+	edit.max_length = Settings.PLAYER_NAME_MAX
+	edit.text_submitted.connect(func(value: String) -> void:
+		Net.set_my_name(value)
+		edit.release_focus())
+	edit.focus_exited.connect(func() -> void:
+		if edit.text.strip_edges() != Settings.player_name:
+			Net.set_my_name(edit.text))
+	row.add_child(edit)
+	_name_edits.append(edit)
+	return row
+
+
+func _line_edit(placeholder: String, width: float) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.placeholder_text = placeholder
+	edit.custom_minimum_size = Vector2(width, 52)
+	edit.add_theme_font_override("font", UiKit.bold_font())
+	edit.add_theme_font_size_override("font_size", 22)
+	var style := UiKit.box(UiKit.PILL, 16, UiKit.SECONDARY_BORDER, 2)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	edit.add_theme_stylebox_override("normal", style)
+	edit.add_theme_stylebox_override("focus", style)
+	return edit
+
+
 func _show_search(notice: String) -> void:
+	_sync_name_edits()
 	_room.visible = false
 	_search.visible = true
 	Net.start_discovery()
 	_refresh_rooms()
 	if notice != "":
+		_status.visible = true
 		_status.text = notice
 		_status.add_theme_color_override("font_color", Color(1.0, 0.7, 0.62))
 
@@ -127,16 +158,16 @@ func _refresh_rooms() -> void:
 	for child in _rooms_box.get_children():
 		child.queue_free()
 	_status.add_theme_color_override("font_color", UiKit.TEXT_SOFT)
+	_status.visible = Net.rooms.is_empty()
 	if Net.rooms.is_empty():
 		_status.text = "Buscando salas… Pide al anfitrión que toque «Crear sala»."
 		return
-	_status.text = ""
 	for ip: String in Net.rooms:
 		var info: Dictionary = Net.rooms[ip]
 		var full := int(info["players"]) >= Net.MAX_PLAYERS
 		var b := UiKit.secondary_button("Sala de %s  ·  %d/%d" % [info["name"], info["players"], Net.MAX_PLAYERS],
 			"people", _join.bind(ip))
-		b.custom_minimum_size = Vector2(828, 72)
+		b.custom_minimum_size = Vector2(828, 62)
 		b.font_size = 24
 		b.disabled = full
 		_rooms_box.add_child(b)
@@ -173,6 +204,7 @@ func _build_room() -> Control:
 	_room_info = UiKit.label("", 19, UiKit.TEXT_SOFT)
 	_room_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_room_info)
+	column.add_child(_name_row())
 
 	var teams := HBoxContainer.new()
 	teams.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -219,7 +251,14 @@ func _build_room() -> Control:
 	return column
 
 
+func _sync_name_edits() -> void:
+	for edit in _name_edits:
+		if not edit.has_focus():
+			edit.text = Settings.player_name
+
+
 func _show_room() -> void:
+	_sync_name_edits()
 	_connecting = false
 	Net.stop_discovery()
 	_search.visible = false
@@ -230,7 +269,7 @@ func _show_room() -> void:
 func _refresh_room() -> void:
 	if not _room.visible:
 		return
-	var host_name: String = Net.players.get(1, {}).get("name", "")
+	var host_name := Net.lobby_name(1) if Net.players.has(1) else ""
 	_room_title.text = "Sala de %s" % host_name if host_name != "" else "Sala"
 	if Net.is_host:
 		var ips := Net.local_ips()
@@ -244,7 +283,7 @@ func _refresh_room() -> void:
 		if owner == 0:
 			b.set_label("Bot  ·  libre")
 		else:
-			var label: String = Net.players[owner]["name"]
+			var label := Net.lobby_name(owner)
 			if owner == me:
 				label += "  (tú)"
 			if owner == 1:

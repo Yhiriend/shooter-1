@@ -9,7 +9,9 @@ extends Node
 ## - Sala (lobby): 4 puestos, 0–1 equipo A y 2–3 equipo B. Cada uno elige puesto; el
 ##   anfitrión empieza.
 ## - Partida: todas las llamadas de red pasan por este nodo (existe igual en todos los
-##   teléfonos aunque cambie la escena) y se reenvían a NetMatch.current.
+##   teléfonos aunque cambie la escena) y se reenvían a NetMatch.current. Instantáneas,
+##   intenciones y disparos van cada uno por su canal: un evento fiable que se retrasa no
+##   frena a los demás (ENet entrega en orden dentro de cada canal).
 
 const PORT := 47800
 const DISCOVERY_PORT := 47801
@@ -34,8 +36,9 @@ var online := false
 var is_host := false
 ## En línea y no anfitrión: la partida la simula otro (se consulta en cada cuadro).
 var client := false
-var my_name := ""
-## peer id -> {"name": String, "slot": int}
+## Nombre del dispositivo (para la sala cuando el jugador no escribió el suyo).
+var my_device := ""
+## peer id -> {"name": String (puede estar vacío), "device": String, "slot": int}
 var players := {}
 ## IP -> {"name": String, "players": int, "seen": float}
 var rooms := {}
@@ -54,6 +57,47 @@ var _udp_listen: PacketPeerUDP
 var _broadcast_timer := 0.0
 var _clock := 0.0
 var _join_timer := -1.0
+var _ping_timer := 0.0
+## Bloqueo de Wi‑Fi de baja latencia de Android (JavaObject), mientras hay una sala.
+var _wifi_lock: Object
+
+
+## Android pone la antena Wi‑Fi en ahorro de energía entre paquetes, lo que mete picos de
+## 100–300 ms. Con WIFI_MODE_FULL_LOW_LATENCY (Android 10+) no lo hace mientras el juego está
+## en primer plano. Solo mientras hay una sala; sin conexión no gasta batería de más.
+func _set_low_latency_wifi(on: bool) -> void:
+	if OS.get_name() != "Android" or not Engine.has_singleton("AndroidRuntime"):
+		return
+	if on and _wifi_lock == null:
+		var activity: Object = Engine.get_singleton("AndroidRuntime").call("getActivity")
+		var context: Object = activity.call("getApplicationContext") if activity else null
+		var wifi: Object = context.call("getSystemService", "wifi") if context else null
+		if wifi:
+			_wifi_lock = wifi.call("createWifiLock", 4, "pawtners_multiplayer")
+			if _wifi_lock:
+				_wifi_lock.call("setReferenceCounted", false)
+				_wifi_lock.call("acquire")
+		var error: Object = JavaClassWrapper.get_exception()
+		print("Net: Wi‑Fi de baja latencia %s" % ("activado" if error == null and _wifi_lock else "no disponible"))
+	elif not on and _wifi_lock:
+		_wifi_lock.call("release")
+		JavaClassWrapper.get_exception()
+		_wifi_lock = null
+
+
+## Ida y vuelta con el anfitrión (en un cliente) o con el jugador más lento (en el
+## anfitrión), para el contador de Ajustes → «Mostrar FPS y ping». -1 sin conexión.
+func _round_trip_ms() -> int:
+	if not online or _peer == null:
+		return -1
+	var worst := 0
+	for id: int in players:
+		if id == my_id():
+			continue
+		var packet_peer := _peer.get_peer(id)
+		if packet_peer:
+			worst = maxi(worst, int(packet_peer.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)))
+	return worst
 
 
 func _ready() -> void:
@@ -63,11 +107,38 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	my_name = _default_name()
+	my_device = _default_name()
 
 
 func my_id() -> int:
 	return multiplayer.get_unique_id() if online else 1
+
+
+## Nombre escrito por el jugador (vacío si no escribió ninguno).
+func my_name() -> String:
+	Settings.ensure_loaded()
+	return Settings.player_name
+
+
+## Nombre para la sala: el del jugador o, si no hay, el del dispositivo.
+func lobby_name(id: int) -> String:
+	var info: Dictionary = players.get(id, {})
+	var n := str(info.get("name", "")).strip_edges()
+	return n if n != "" else str(info.get("device", "Jugador"))
+
+
+## Cambia tu nombre (también en una sala ya abierta).
+func set_my_name(value: String) -> void:
+	Settings.ensure_loaded()
+	Settings.player_name = value.strip_edges().substr(0, Settings.PLAYER_NAME_MAX)
+	Settings.save()
+	if not online or players.is_empty():
+		return
+	if is_host:
+		players[1]["name"] = Settings.player_name
+		_push_lobby()
+	else:
+		_rename.rpc_id(1, Settings.player_name)
 
 
 ## Nombre por defecto: el modelo del teléfono (o del PC), corto.
@@ -103,11 +174,12 @@ func host_room() -> Error:
 	in_match = false
 	Settings.ensure_loaded()
 	difficulty = Settings.difficulty
-	players = {1: {"name": my_name, "slot": 0}}
+	players = {1: {"name": my_name(), "device": my_device, "slot": 0}}
 	_udp_send = PacketPeerUDP.new()
 	_udp_send.set_broadcast_enabled(true)
 	_udp_send.set_dest_address("255.255.255.255", DISCOVERY_PORT)
 	_broadcast_timer = 0.0
+	_set_low_latency_wifi(true)
 	lobby_changed.emit()
 	return OK
 
@@ -126,6 +198,7 @@ func join(ip: String) -> Error:
 	in_match = false
 	players = {}
 	_join_timer = JOIN_TIMEOUT
+	_set_low_latency_wifi(true)
 	return OK
 
 
@@ -143,6 +216,7 @@ func leave(reason := "") -> void:
 	in_match = false
 	players = {}
 	_join_timer = -1.0
+	_set_low_latency_wifi(false)
 	if was_online:
 		if reason != "":
 			last_notice = reason
@@ -170,11 +244,15 @@ func stop_discovery() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_ping_timer -= delta
+	if _ping_timer <= 0.0:
+		_ping_timer = 0.5
+		StatsOverlay.ping_ms = _round_trip_ms()
 	if is_host and _udp_send and not in_match:
 		_broadcast_timer -= delta
 		if _broadcast_timer <= 0.0:
 			_broadcast_timer = BROADCAST_INTERVAL
-			var msg := {"g": GAME_TAG, "v": PROTOCOL, "name": my_name, "n": players.size()}
+			var msg := {"g": GAME_TAG, "v": PROTOCOL, "name": lobby_name(1), "n": players.size()}
 			_udp_send.put_packet(JSON.stringify(msg).to_utf8_buffer())
 	if _udp_listen:
 		var changed := false
@@ -201,7 +279,7 @@ func _process(delta: float) -> void:
 # --- Conexión ---
 
 func _on_connected() -> void:
-	_hello.rpc_id(1, my_name, PROTOCOL)
+	_hello.rpc_id(1, my_name(), my_device, PROTOCOL)
 
 
 func _on_connection_failed() -> void:
@@ -288,7 +366,7 @@ func start_match() -> void:
 
 
 @rpc("any_peer", "reliable")
-func _hello(player_name: String, protocol: int) -> void:
+func _hello(player_name: String, device: String, protocol: int) -> void:
 	if not is_host:
 		return
 	var id := multiplayer.get_remote_sender_id()
@@ -305,8 +383,17 @@ func _hello(player_name: String, protocol: int) -> void:
 			if _peer:
 				_peer.disconnect_peer(id))
 		return
-	players[id] = {"name": player_name.substr(0, 16), "slot": _free_slot()}
+	players[id] = {"name": player_name.strip_edges().substr(0, Settings.PLAYER_NAME_MAX),
+		"device": device.substr(0, 16), "slot": _free_slot()}
 	_push_lobby()
+
+
+@rpc("any_peer", "reliable")
+func _rename(player_name: String) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if is_host and players.has(id) and not in_match:
+		players[id]["name"] = player_name.strip_edges().substr(0, Settings.PLAYER_NAME_MAX)
+		_push_lobby()
 
 
 @rpc("authority", "reliable")
@@ -362,7 +449,7 @@ func send_snapshot(data: Array) -> void:
 	_snap.rpc(data)
 
 
-@rpc("authority", "unreliable_ordered")
+@rpc("authority", "call_remote", "unreliable_ordered", 1)
 func _snap(data: Array) -> void:
 	if NetMatch.current:
 		NetMatch.current.apply_snapshot(data)
@@ -389,7 +476,7 @@ func send_shot(args: Array) -> void:
 	_shot.rpc(args)
 
 
-@rpc("authority", "unreliable")
+@rpc("authority", "call_remote", "unreliable", 3)
 func _shot(args: Array) -> void:
 	if NetMatch.current:
 		NetMatch.current.on_shot_event(args)
@@ -400,7 +487,7 @@ func send_intent(data: Array) -> void:
 	_intent.rpc_id(1, data)
 
 
-@rpc("any_peer", "unreliable_ordered")
+@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
 func _intent(data: Array) -> void:
 	if is_host and NetMatch.current:
 		NetMatch.current.on_intent(multiplayer.get_remote_sender_id(), data)

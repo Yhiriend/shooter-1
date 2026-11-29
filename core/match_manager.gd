@@ -866,7 +866,7 @@ func _spawn(character: CharacterData, team: int, is_player: bool) -> Pawtner:
 	var p := PAWTNER_SCENE.instantiate() as Pawtner
 	p.name = character.display_name
 	p.character = character
-	p.display_name = "%s (tú)" % character.display_name if is_player else character.display_name
+	p.display_name = Settings.label_for(Settings.player_name, character, true) if is_player else character.display_name
 	p.team = team
 	p.weapon_data = Economy.PISTOL
 	if is_player and not autoplay:

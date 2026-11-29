@@ -2,7 +2,7 @@ class_name StatsOverlay
 extends CanvasLayer
 ## Contador de rendimiento (Ajustes → «Mostrar FPS y ping»): FPS, tiempo de cuadro,
 ## llamadas de dibujo y ping. Arriba a la izquierda, junto al botón de pausa, encima de todo.
-## El ping lo rellenará el multijugador (`ping_ms`); sin conexión muestra «sin conexión».
+## El ping lo pone Net (ida y vuelta con el anfitrión); sin conexión muestra «sin conexión».
 
 const UPDATE_INTERVAL := 0.25
 const COLOR_GOOD := Color(0.6, 1.0, 0.65)

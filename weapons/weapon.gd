@@ -103,8 +103,9 @@ func start_reload() -> void:
 
 
 func _prof_physics_process(delta: float) -> void:
-	# En un cliente dispara el anfitrión (los tiros llegan por NetMatch).
-	if data == null or _owner_pawtner == null or Net.client:
+	# En un cliente, tu arma dispara al momento (solo se ve: el daño lo hace el anfitrión);
+	# las de los demás las dispara el anfitrión y llegan por NetMatch.
+	if data == null or _owner_pawtner == null or (Net.client and not _owner_pawtner.net_local):
 		return
 	_since_last_shot += delta
 	_cooldown = maxf(_cooldown - delta, 0.0)
@@ -157,6 +158,7 @@ func _fire() -> void:
 			data.projectile_color, data.projectile_radius, exclude)
 		p.falloff_start = data.falloff_start
 		p.falloff_min = data.falloff_min
+		p.visual_only = Net.client
 		get_tree().current_scene.add_child(p)
 		velocities.append(dir * data.projectile_speed)
 	if Net.is_host and NetMatch.current:

@@ -55,6 +55,9 @@ const FPS_LIMIT := 60
 ## Lo que eligió el modo Auto en la última medición (se guarda y se vuelve a medir en cada carga).
 static var auto_quality := Quality.HIGH
 
+## Nombre que ven los demás sobre tu Pawtner (vacío = el nombre del personaje).
+static var player_name := ""
+const PLAYER_NAME_MAX := 14
 static var _loaded := false
 
 
@@ -71,6 +74,7 @@ static func ensure_loaded() -> void:
 		quality = clampi(cfg.get_value("video", "quality", quality), 0, 3) as Quality
 		auto_quality = clampi(cfg.get_value("video", "auto_quality", auto_quality), 1, 3) as Quality
 		limit_fps = cfg.get_value("video", "limit_fps", limit_fps)
+		player_name = str(cfg.get_value("game", "player_name", "")).strip_edges().substr(0, PLAYER_NAME_MAX)
 	apply_audio()
 	apply_fps_limit()
 
@@ -91,6 +95,7 @@ static func save() -> void:
 	cfg.set_value("video", "quality", quality)
 	cfg.set_value("video", "auto_quality", auto_quality)
 	cfg.set_value("video", "limit_fps", limit_fps)
+	cfg.set_value("game", "player_name", player_name)
 	cfg.save(PATH)
 
 
@@ -142,3 +147,11 @@ static func _set_bus_volume(bus_name: String, volume: float) -> void:
 	var idx := AudioServer.get_bus_index(bus_name)
 	AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(volume, 0.0001)))
 	AudioServer.set_bus_mute(idx, volume <= 0.001)
+
+
+## Nombre que se muestra sobre un Pawtner: el del jugador si lo escribió; si no, el del personaje.
+static func label_for(player: String, character: CharacterData, is_you := false) -> String:
+	var n := player.strip_edges()
+	if n != "":
+		return n
+	return "%s (tú)" % character.display_name if is_you else character.display_name

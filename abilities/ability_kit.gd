@@ -25,6 +25,8 @@ var charges := {"C": 0, "Q": 0, "E": 0}
 var ult_points := 0
 ## Punto al que se lanzó la última habilidad (NetMatch lo manda a los clientes).
 var last_target := Vector3.ZERO
+## Lanzamientos hechos (en línea identifica los objetos que crea cada uno, ver NetMatch.tag_fx).
+var cast_count := 0
 
 var _pawtner: Pawtner
 var _kills_for_recharge := 0
@@ -111,9 +113,13 @@ func cast(slot: String, aim_point: Vector3) -> bool:
 		# Lo que se coloca en la compra se queda dentro de tu zona.
 		target = HuertoLunar.current.clamp_to_setup_zone(m.role_of(_pawtner), target)
 	last_target = target
+	var before := NetMatch.fx_before(get_tree()) if Net.online else {}
 	var result := AbilityEffects.cast(_pawtner, a, target)
 	if result == AbilityEffects.CastResult.FAILED:
 		return false
+	cast_count += 1
+	if Net.online:
+		NetMatch.tag_fx(get_tree(), before, "%s:%d" % [_pawtner.name, cast_count])
 	if slot == "X":
 		ult_points = 0
 	elif result == AbilityEffects.CastResult.REFUND:
@@ -128,11 +134,13 @@ func cast(slot: String, aim_point: Vector3) -> bool:
 
 ## En un cliente: repite como efecto visual una habilidad que lanzó el anfitrión (el daño,
 ## las cargas y la economía los decide él).
-func cast_mirror(slot: String, target: Vector3) -> void:
+func cast_mirror(slot: String, target: Vector3, host_cast_count: int) -> void:
 	var a := ability(slot)
 	if a == null or _pawtner == null:
 		return
 	last_target = target
+	var before := NetMatch.fx_before(get_tree())
 	AbilityEffects.cast(_pawtner, a, target)
+	NetMatch.tag_fx(get_tree(), before, "%s:%d" % [_pawtner.name, host_cast_count])
 	Sfx.ability(a.effect, slot == "X", _pawtner.global_position)
 	ability_cast.emit(slot, a)
