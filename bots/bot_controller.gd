@@ -27,7 +27,7 @@ enum State { ADVANCE, HOLD, COMBAT, INVESTIGATE, OBJECTIVE }
 
 const OBJECTIVE_EVAL_INTERVAL := 0.3
 ## Antes de sembrar, los defensores no persiguen más allá de esta fila: aguantan su zona.
-const DEFENSE_MAX_ROW := 15
+const DEFENSE_MAX_ROW := 19
 
 var state := State.ADVANCE
 
@@ -90,6 +90,29 @@ var _look_dir := Vector3.ZERO
 var _look_left := 0.0
 var _last_noise := Vector3.ZERO
 var _last_noise_age := INF
+## Defensor rotador: cuántos metros hacia su spawn (norte) del punto medio entre macetas.
+const ROTATOR_BACK := 3.0
+## Atacantes sigilosos: cuántos y desde qué distancia de la maceta caminan.
+const SNEAK_CHANCE := 0.6
+const SNEAK_DISTANCE := 10.0
+var _sneaky := false
+## Defensores: distancia a la que se consideran juntos; tiempo de planta por encima del cual
+## esperan al compañero para recuperar, y a qué distancia de la planta se reúnen.
+const REGROUP_DISTANCE := 7.0
+const RETAKE_MIN_TIME := 18.0
+const RETAKE_RALLY_DISTANCE := 9.0
+## Solo espera al compañero para recuperar si está a menos de esto (si no, entra).
+const RETAKE_WAIT_MAX_DISTANCE := 20.0
+## Tras una orden de ping («Voy», «Cuidado»), cuánto se queda en el punto al llegar.
+const ORDER_HOLD_TIME := 7.0
+var _order_hold := 0.0
+## Línea de tiro al objetivo (cacheada unas décimas: un rayo por bot y no por cuadro).
+const LOF_INTERVAL := 0.15
+## Desplazamiento lateral de los rayos de los costados (el ancho del cuerpo del objetivo).
+const LOF_SIDE_OFFSET := 0.35
+var _lof_left := 0.0
+var _lof_clear := true
+var _lof_target: Pawtner
 
 
 ## Aplica una dificultad (ver Settings.BOT_PRESETS).
@@ -122,6 +145,8 @@ func reset_for_round(zones: PackedStringArray) -> void:
 	_target = null
 	_objective_action = ""
 	_burst_clock = 0.0
+	# Algunos atacantes se acercan a la maceta caminando (en silencio) y otros corriendo.
+	_sneaky = randf() < SNEAK_CHANCE
 	_choose_new_goal()
 
 
@@ -289,8 +314,19 @@ func _current_objective() -> Dictionary:
 		if m.seed.state == MoonSeed.State.DROPPED and _is_closest_teammate_to(m.seed.global_position):
 			return {"pos": m.seed.global_position, "action": ""}
 	elif m.phase == MatchManager.Phase.PLANTED and m.plant:
-		# 4. Defensores: arrancar la planta.
-		return {"pos": m.plant.global_position, "action": MatchManager.ACTION_UPROOT}
+		# 4. Defensores: arrancar la planta, pero entrando juntos si hay tiempo (no de a uno).
+		var mate := _alive_mate()
+		var plant_pos := m.plant.global_position
+		var mate_d := mate.global_position.distance_to(me.global_position) if mate else INF
+		var waiting := mate != null and m.plant.time_left() > RETAKE_MIN_TIME \
+			and mate_d > REGROUP_DISTANCE and mate_d < RETAKE_WAIT_MAX_DISTANCE \
+			and mate.global_position.distance_to(plant_pos) > MatchManager.INTERACT_RANGE * 2.0
+		if waiting:
+			var away := me.global_position - plant_pos
+			away.y = 0.0
+			var rally := plant_pos + (away.normalized() if away.length_squared() > 0.01 else Vector3.BACK) * RETAKE_RALLY_DISTANCE
+			return {"pos": _map.nearest_free_point(rally), "action": ""}
+		return {"pos": plant_pos, "action": MatchManager.ACTION_UPROOT}
 	return {}
 
 
@@ -371,6 +407,10 @@ func _combat(delta: float) -> void:
 				_repath_left = 0.6
 			_move_along_path(false)
 			return
+		if not _line_of_fire_clear():
+			# Lo ve por encima de una cobertura baja que para las balas: busca ángulo de lado.
+			_strafe_between_bursts(to_target)
+			return
 		if _target_time >= _reaction:
 			_burst_clock += delta
 			if fmod(_burst_clock, burst_time + burst_pause) < burst_time:
@@ -387,6 +427,11 @@ func _combat(delta: float) -> void:
 		return
 
 	# Cerca: plantarse (quieto = más preciso) y disparar en ráfagas cortas.
+	if not _line_of_fire_clear():
+		# Lo ve, pero una cobertura baja frena las balas: no corre hacia él (correr abre el
+		# cono y lo deja expuesto); se queda apuntando y asoma con pasitos laterales.
+		_strafe_between_bursts(to_target)
+		return
 	if _target_time < _reaction:
 		return
 	_burst_clock += delta
@@ -395,6 +440,41 @@ func _combat(delta: float) -> void:
 		_strafe_left = 0.0
 	else:
 		_strafe_between_bursts(to_target)
+
+
+## ¿Las balas llegan al objetivo? Un rayo a la altura del cañón contra el mundo: las
+## coberturas bajas tapan las balas pero no la vista (se recalcula cada LOF_INTERVAL s).
+func _line_of_fire_clear() -> bool:
+	_lof_left -= _dt
+	if _lof_left > 0.0 and _lof_target == _target:
+		return _lof_clear
+	_lof_left = LOF_INTERVAL
+	_lof_target = _target
+	var h := Vector3.UP * Weapon.MUZZLE_HEIGHT
+	var from := _pawtner.global_position + h
+	var center := _target.global_position + h
+	# Tres rayos: al centro del objetivo y a sus costados (las balas salen en cono: si una
+	# esquina tapa justo el centro, parte de la ráfaga igual pasa por el lado).
+	var side := (center - from).cross(Vector3.UP).normalized() * LOF_SIDE_OFFSET
+	_lof_clear = false
+	for to: Vector3 in [center, center + side, center - side]:
+		if _ray_clear(from, to):
+			_lof_clear = true
+			break
+	return _lof_clear
+
+
+## Rayo de bala de `from` a `to`: libre si no choca con el mundo. Misma regla que las balas:
+## la cobertura baja pegada al tirador no tapa su disparo.
+func _ray_clear(from: Vector3, to: Vector3) -> bool:
+	var space := _pawtner.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(from, to, Layers.WORLD)
+	var hit := space.intersect_ray(query)
+	if not hit.is_empty() and from.distance_to(hit["position"]) < Projectile.OWN_COVER_GRACE \
+			and Projectile.is_low_cover(hit["collider"]):
+		query.from = (hit["position"] as Vector3) + (to - from).normalized() * 0.02
+		hit = space.intersect_ray(query)
+	return hit.is_empty()
 
 
 ## Entre ráfagas da pasitos laterales caminando (como quien asoma y se cubre): es más
@@ -441,10 +521,32 @@ func _follow_path(_delta: float) -> void:
 			_choose_new_goal()
 		else:
 			state = State.HOLD
-			_hold_left = randf_range(hold_time_min, hold_time_max)
+			# Si llegó por una orden de su compañero (ping), se queda ahí un rato.
+			_hold_left = maxf(randf_range(hold_time_min, hold_time_max), _order_hold)
+			_order_hold = 0.0
 			_look_dir = Vector3.ZERO
 		return
-	_move_along_path(state == State.INVESTIGATE)
+	_move_along_path(state == State.INVESTIGATE or _should_sneak())
+
+
+## Atacante sigiloso acercándose a la maceta antes de sembrar: camina (no hace ruido).
+func _should_sneak() -> bool:
+	if not _sneaky or state != State.ADVANCE or _staging:
+		return false
+	var m := MatchManager.current
+	if m == null or m.phase != MatchManager.Phase.ACTION or not m.is_attacker(_pawtner):
+		return false
+	return _pawtner.global_position.distance_to(_goal) < SNEAK_DISTANCE
+
+
+func _alive_mate() -> Pawtner:
+	var m := MatchManager.current
+	if m == null:
+		return null
+	for p in m.team_members(_pawtner.team):
+		if p != _pawtner and p.is_alive:
+			return p
+	return null
 
 
 ## Mueve hacia el siguiente punto del camino. Devuelve false si ya no quedan puntos.
@@ -570,7 +672,12 @@ func _choose_new_goal() -> void:
 		return
 	else:
 		var zone := goal_zones[randi() % goal_zones.size()]
-		_goal = _map.random_free_point_near(_map.zone_center(zone), 3)
+		var center := _map.zone_center(zone)
+		if zone == "R":
+			# Rotador: en la banda superior, a medio camino entre las dos macetas.
+			var mid := (_map.zone_center("A") + _map.zone_center("B")) * 0.5
+			center = _map.nearest_free_point(mid + Vector3(0.0, 0.0, -ROTATOR_BACK))
+		_goal = _map.random_free_point_near(center, 3)
 	state = State.ADVANCE
 	_set_path_to(_goal)
 
@@ -615,6 +722,44 @@ func _prof_set_path_to(pos: Vector3) -> void:
 		_path = _map.find_path(_pawtner.global_position, pos)
 		_stuck_count = 0
 	_path_index = 0
+
+
+## Orden de un compañero con un ping (Pings). Devuelve true si la acepta (para el aviso del
+## HUD): «Voy» = ir hacia ahí (si atacan y es una maceta, el dúo entra ya); «Enemigo» = ir a
+## revisar con cuidado (o, si aguanta su zona, mirar hacia ahí); «Cuidado» = reagruparse.
+func on_ping(kind: Pings.Kind, pos: Vector3, author: Pawtner) -> bool:
+	if not can_move or not _pawtner.is_alive or _map == null:
+		return false
+	# Sembrando, arrancando o rescatando: termina lo suyo primero.
+	if state == State.OBJECTIVE and _objective_action != "":
+		return false
+	match kind:
+		Pings.Kind.GOING:
+			var m := MatchManager.current
+			if m and m.is_attacker(_pawtner):
+				m.ping_attack(_map.site_at(pos))
+			_order(pos)
+		Pings.Kind.ENEMY:
+			_last_known = pos
+			_last_noise = pos
+			_last_noise_age = 0.0
+			if state != State.COMBAT:
+				if _should_hold_ground(pos):
+					_look_dir = (pos - _pawtner.global_position).normalized()
+					_look_left = 3.0
+				else:
+					_investigate(pos)
+		Pings.Kind.CAREFUL:
+			_order(author.global_position)
+	return true
+
+
+func _order(pos: Vector3) -> void:
+	_order_hold = ORDER_HOLD_TIME
+	_staging = false
+	_goal = _map.random_free_point_near(pos, 2)
+	state = State.ADVANCE
+	_set_path_to(_goal)
 
 
 func _on_noise_heard(team: int, pos: Vector3, _source: Pawtner) -> void:

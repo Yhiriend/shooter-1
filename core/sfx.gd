@@ -7,7 +7,7 @@ extends Node
 const RATE := 22050
 ## Caché en disco de los sonidos sintetizados (ver _load_cache). Súbelo al cambiar una receta.
 const CACHE_PATH := "user://sfx_cache.bin"
-const CACHE_VERSION := 1
+const CACHE_VERSION := 2
 const POOL_3D := 20
 const POOL_2D := 6
 ## Volumen de la música ambiental (dB).
@@ -260,6 +260,12 @@ func _build_sounds() -> void:
 	_noise(b, 0.14, 0.015, 0.45, 0.6, 1.0)
 	_tone(b, 0.14, 0.06, 700.0, 900.0, 0.15, "square", 0.002, 2.0)
 	_built["reload"] = _wav(b)
+
+	# Ping del dúo: dos notas cortas que suben (se oye bien sin tapar el combate).
+	b = _buf(0.26)
+	_tone(b, 0.0, 0.1, 880.0, 880.0, 0.32, "sine", 0.004, 3.0)
+	_tone(b, 0.09, 0.15, 1320.0, 1320.0, 0.32, "sine", 0.004, 3.0)
+	_built["ping"] = _wav(b)
 
 	# Impactos y caídas.
 	b = _buf(0.1)

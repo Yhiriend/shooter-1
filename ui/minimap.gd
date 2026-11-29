@@ -6,7 +6,14 @@ extends Control
 
 ## Esquina superior izquierda (debajo de los botones de pausa y tienda) y tamaño de cada celda.
 const TOP_LEFT := Vector2(20, 96)
-const CELL_PX := 6.0
+## Ancho del minimapa en píxeles; la escala por celda se ajusta al tamaño del mapa.
+const WIDTH_PX := 240.0
+
+
+## Píxeles por celda para que el mapa entero quepa en WIDTH_PX.
+static func cell_px() -> float:
+	var map := HuertoLunar.current
+	return WIDTH_PX / map.cols if map and map.cols > 0 else 6.0
 ## Oscuridad de lo que tu equipo no ve.
 const FOG_ALPHA := 0.5
 
@@ -45,7 +52,7 @@ func _ready() -> void:
 static func bottom_y() -> float:
 	var map := HuertoLunar.current
 	var rows := map.rows if map else 28
-	return TOP_LEFT.y + rows * CELL_PX
+	return TOP_LEFT.y + rows * cell_px()
 
 
 func _process(delta: float) -> void:
@@ -68,7 +75,7 @@ func _build(map: HuertoLunar) -> void:
 	_map = map
 	for child in get_children():
 		child.queue_free()
-	size = Vector2(map.cols, map.rows) * CELL_PX
+	size = Vector2(map.cols, map.rows) * cell_px()
 
 	var frame := Panel.new()
 	var style := StyleBoxFlat.new()
@@ -125,7 +132,7 @@ func _map_texture(map: HuertoLunar) -> ImageTexture:
 
 ## Posición del mundo (x, z) en píxeles del minimapa. Arriba del minimapa = -Z, como la cámara.
 func _to_map(p: Vector3) -> Vector2:
-	return Vector2(p.x / HuertoLunar.CELL + _map.cols * 0.5, p.z / HuertoLunar.CELL + _map.rows * 0.5) * CELL_PX
+	return Vector2(p.x / HuertoLunar.CELL + _map.cols * 0.5, p.z / HuertoLunar.CELL + _map.rows * 0.5) * cell_px()
 
 
 func _prof_draw_markers() -> void:
@@ -148,6 +155,15 @@ func _prof_draw_markers() -> void:
 	# Semilla caída (la ven ambos equipos).
 	if m.seed and m.seed.state == MoonSeed.State.DROPPED:
 		_diamond(_to_map(m.seed.global_position), 5.0, MoonSeed.COLOR)
+
+	# Marcas del dúo (ping).
+	if Pings.current:
+		for e in Pings.current.active:
+			if e["team"] != perception.local_team:
+				continue
+			var at := _to_map(e["pos"])
+			var col: Color = Pings.COLORS[e["kind"]]
+			_markers.draw_arc(at, 6.0 + sin(float(e["age"]) * 8.0) * 1.5, 0.0, TAU, 16, col, 2.5)
 
 	# Pawtners: tu dúo siempre; los rivales solo si tu equipo los ve.
 	for p in perception.pawtners:

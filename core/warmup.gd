@@ -19,8 +19,17 @@ const STEP_FRAMES := 3
 const SETTLE_SECONDS := 0.8
 ## Tamaños de letra y grosores de contorno que usa la interfaz (HUD, etiquetas, tienda,
 ## números de daño, botones) y los caracteres que aparecen en ella.
-const FONT_SIZES := [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 34, 36, 40, 44, 48, 56, 64, 68]
-const FONT_OUTLINES := [0, 4, 6, 7, 8]
+## Solo las combinaciones tamaño/contorno que se usan de verdad (cada una rasteriza y guarda
+## sus glifos: precalentar todas las combinaciones posibles gastaba ~85 MB de más).
+## Contorno 0: botones y etiquetas; 8: HUD; 6 y 4: etiquetas sobre la cabeza, minimapa y
+## pantallas; 7: números de daño (siempre a tamaño 40).
+const FONT_JOBS := {
+	0: [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 30, 32, 34, 36, 40, 44, 48, 56, 64, 68],
+	8: [18, 20, 22, 24, 26, 28, 30, 40, 48, 56],
+	6: [17, 20, 22],
+	4: [15, 16, 18, 20],
+	7: [40],
+}
 const FONT_GLYPHS := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZáéíóúñÁÉÍÓÚÑ¡!¿?·–-%()/:.,+«»∞"
 ## Cuadros que se miden para el modo Auto (tras compilar, con los efectos aún en pantalla).
 const BENCH_FRAMES := 30
@@ -30,6 +39,7 @@ var frame_ms := 0.0
 var _map: HuertoLunar
 var _camera: TopDownCamera
 var _before := {}  # instance_id de los hijos del mapa antes del ensayo
+var _extra: Array = []  # nodos del ensayo que cuelgan de otros nodos (marcas de ping)
 
 
 func run(map: HuertoLunar, camera: TopDownCamera, seed: MoonSeed) -> void:
@@ -131,6 +141,13 @@ func _rehearse_objective(center: Vector3, seed: MoonSeed) -> void:
 	if seed:
 		seed.drop(center + Vector3(-2.5, 0.0, -1.0))
 	Perception.current.call("_spawn_noise_ring", center + Vector3(0.0, 0.0, -2.5))
+	# Marcas de ping (texto 3D con su propio shader) y un trazo de la repetición.
+	if Pings.current:
+		for kind: int in Pings.Kind.values():
+			_extra.append(Pings.current.call("_marker", kind, center + Vector3(-3.0 + kind * 3.0, 0.0, 0.5)))
+	var replay := _map.get_node_or_null("KillReplay")
+	if replay:
+		replay.call("_tracer", {"from": center + Vector3(-3, 0.45, 2), "dir": Vector3.RIGHT, "color": Color.WHITE, "range": 6.0})
 	await _frames(STEP_FRAMES)
 
 
@@ -144,13 +161,12 @@ func _warm_fonts() -> void:
 	var font := ThemeDB.fallback_font
 	canvas.draw.connect(func() -> void:
 		var y := 20.0
-		for size in FONT_SIZES:
-			for outline in FONT_OUTLINES:
+		for outline: int in FONT_JOBS:
+			for size: int in FONT_JOBS[outline]:
 				if outline > 0:
 					canvas.draw_string_outline(font, Vector2(4, y), FONT_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline)
-				else:
-					canvas.draw_string(font, Vector2(4, y), FONT_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
-			y += 2.0)
+				canvas.draw_string(font, Vector2(4, y), FONT_GLYPHS, HORIZONTAL_ALIGNMENT_LEFT, -1, size)
+				y += 2.0)
 	add_child(canvas)
 	await _frames(2)
 	canvas.queue_free()
@@ -197,6 +213,9 @@ func _frames(n: int) -> void:
 ## planta…) y deja la semilla como estaba.
 func _cleanup(seed: MoonSeed) -> void:
 	_camera.set_target(null)
+	for node in _extra:
+		if is_instance_valid(node):
+			node.queue_free()
 	for child in _map.get_children():
 		if not _before.has(child.get_instance_id()):
 			child.queue_free()

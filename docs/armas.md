@@ -68,6 +68,11 @@ Además, los disparos seguidos abren el cono (*bloom*) en la pistola; el rifle y
 
 El **tiro certero** (+50 % de daño en el primer disparo estando quieto) existe en el sistema, pero está desactivado en las 3 armas del MVP para que los daños sean exactos: 10 balas de pistola, 6 perdigones o 2 tiros de rifle.
 
+## Coberturas
+
+- **Altas** (setos, cajas apiladas, macetones): tapan balas y vista.
+- **Bajas** (pacas de heno, jardineras, cajas de zanahorias): tapan balas pero no la vista. Si estás pegado a una, disparas por encima (las balas la ignoran en su primer 1,4 m de vuelo); si te cubres detrás, te protege de los disparos que vienen de lejos.
+
 ## Escudos
 
 | | Escudo ligero | Escudo pesado |

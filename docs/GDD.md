@@ -281,7 +281,7 @@ El control principal es táctil. Teclado y ratón existen para probar en PC.
 
 El MVP tiene un solo mapa, Huerto Lunar: dos macetas, un centro que las conecta y dos pasillos. Es la estructura clásica de dos sitios, reducida para 4 jugadores. Los defensores llegan antes a cada maceta; los atacantes eligen por dónde entrar.
 
-Propuesta de layout de unos 40 × 28 m, sin escala:
+Layout de 56 × 36 m (esquema sin escala; el mapa real sale de `tools/map_layout.py`):
 
 ```
 +----------------------------------------------------------------+
@@ -323,12 +323,12 @@ flowchart TB
 
 Reglas de diseño:
 
-- **Tiempos a pie (objetivo):** atacantes a cualquier maceta en unos 10 s; defensores en unos 6 s; rotar de A a B por el centro en unos 8 s.
+- **Tiempos a pie** (medidos con A* a 5,5 m/s por `tools/map_layout.py`): atacantes a una maceta en ~6 s; defensores en ~4,3 s; rotar de A a B en ~7,2 s (centros de maceta a ~40 m). El primer mapa (40 × 28) daba ~3,5 / 2,5 / 4,5 s: el defensor de la otra maceta llegaba antes de terminar de sembrar.
 - Cada maceta tiene 2 entradas y al menos una cobertura alta dentro, para que sembrar sea posible bajo fuego.
-- Ninguna línea de tiro abierta de más de 18 m: la ballesta domina, pero no controla un pasillo entero.
+- Ninguna línea de tiro abierta de más de 18 m: el rifle domina a distancia, pero no controla un pasillo entero (un bloque en medio de la banda superior corta la línea directa entre macetas).
 - El centro es donde se gana el control del mapa: quien lo tiene rota más rápido.
 - 2 tréboles (orbes de definitiva), uno en cada pasillo, que reaparecen cada 2 rondas.
-- Todo en cuadrícula de 1 m, para montar el greybox rápido con GridMap y cambiarlo tras cada playtest.
+- Todo en cuadrícula de 1 m: se edita en `tools/map_layout.py` (regiones), que imprime el LAYOUT para `maps/huerto_lunar.gd` y los tiempos de recorrido. El arte se genera solo encima.
 
 ## Dirección de arte y audio
 
@@ -565,6 +565,13 @@ Hecho de rendimiento e IA (29 de noviembre de 2026):
 - [x] Tienda que solo se rehace cuando está abierta y cambia algo tuyo (se rehacía entera con cada croqueta de cualquier Pawtner: tirones al empezar y terminar cada ronda), proyectiles con malla compartida y glifos de letra rasterizados en la carga
 - [x] Resultado (2 partidas en el POCO): tirones de 262 a 25 (los que quedan, solo en el primer minuto de la primera partida; la segunda, ninguno), peor cuadro de 136 a 85 ms, 5 % más bajo de 45 a 57 FPS
 - [ ] Cubrir en el ensayo lo que aún aparece por primera vez en el primer minuto (los 25 tirones restantes)
+- [x] Huerto Lunar rediseñado (56 × 36 m): macetas a ~40 m, rotar de una a otra lleva ~7 s (antes ~4,5 s, y el defensor de la otra maceta llegaba antes de terminar de sembrar); pasillos laterales, invernadero en el centro y un bloque que corta la línea de visión directa entre macetas. Se edita en `tools/map_layout.py`, que mide los tiempos de recorrido
+- [x] Cobertura baja: quien está pegado a ella dispara por encima (las balas la ignoran en su primer 1,4 m); a quien se cubre detrás lo protege de disparos de lejos. Los bots no disparan a un rival tapado: lo esperan apuntando y asoman con pasitos laterales
+- [x] IA táctica: los atacantes esperan reunidos 4–12 s antes de entrar, a veces amagan una maceta y entran a la otra, y muchos se acercan caminando (en silencio); los defensores se reparten en una maceta (al azar) y un rotador entre las dos, y recuperan la planta juntos si hay tiempo. Plan de ataque igual para los dos equipos cuando tu Pawtner lo lleva un bot
+- [x] Balance medido con `tools/balance_sim.gd` (8 partidas de bots): atacantes 63 % → 57 %; duración media de la acción 13,7 s → 20,2 s; las rondas terminan por eliminación de cualquiera de los dos equipos o por planta arrancada
+- [x] Ping del dúo con menú radial: «Enemigo» (sobre el rival visible hacia donde miras), «Voy» (hacia donde apuntas) y «Cuidado» (donde estás). Botón amarillo a la izquierda en el móvil; botón central del ratón o tecla G en PC. Marca en el mundo y en el minimapa, sonido, y el compañero bot reacciona (va, revisa o se reagrupa) y responde
+- [x] Repetición de la última eliminación en el fin de ronda: cámara lenta con «fantasmas» de los Pawtners siguiendo a quien eliminó, trazos de los disparos y cartel «REPETICIÓN · X eliminó a Y»
+- [x] Precarga de letras solo en las combinaciones tamaño/contorno que se usan (menos memoria) y pings y trazos incluidos en el ensayo de carga
 - [x] Tienda con iconos en vez de texto: cada arma, escudo y habilidad dibujado en grande; barritas de daño y alcance en las armas, vida extra en los escudos y puntitos de carga en las habilidades; precio con una croqueta; ✓ si está equipado y flecha si se compró en la ronda (tocar devuelve); atenuada si no alcanza. Escudo y habilidades van lado a lado para que la tienda quepa en pantalla
 
 ## Riesgos y preguntas abiertas

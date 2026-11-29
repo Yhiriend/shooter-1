@@ -55,6 +55,81 @@ func _physics_process(_delta: float) -> void:
 	_update_interact_button()
 	_update_reload_button()
 	_read_abilities()
+	_read_ping()
+
+
+# --- Ping del dúo ---
+
+## Menú radial del ping abierto (lo dibuja el HUD): centro en pantalla y opción elegida.
+var ping_menu_open := false
+var ping_menu_center := Vector2.ZERO
+var ping_menu_choice: Pings.Kind = Pings.Kind.GOING
+var _ping_was_held := false
+var _ping_press_mouse := Vector2.ZERO
+var _ping_press_world := Vector3.ZERO
+## Arrastre mínimo (0..1 del radio del botón, o píxeles/100 con el ratón) para elegir opción.
+const PING_DRAG_MIN := 0.3
+
+
+## Botón de ping (o botón central del ratón / G): al soltar pone la marca elegida.
+func _read_ping() -> void:
+	var touch := _touch != null and _touch.is_touch_mode()
+	var held := false
+	var drag := Vector2.ZERO
+	if touch:
+		var button := _touch.ping_button
+		button.visible = _touch.move_stick.visible and _pawtner.is_alive
+		button.set_symbol("ping", "", false)
+		held = button.pressed
+		drag = button.drag_vector
+		ping_menu_center = button.global_position + button.size * 0.5
+	else:
+		held = Input.is_action_pressed("ping")
+		var mouse := get_viewport().get_mouse_position()
+		if held and not _ping_was_held:
+			_ping_press_mouse = mouse
+			_ping_press_world = _pawtner.aim_point
+		drag = (mouse - _ping_press_mouse) / 100.0
+		ping_menu_center = _ping_press_mouse
+	if held:
+		ping_menu_choice = _ping_choice(drag)
+	ping_menu_open = held and drag.length() >= PING_DRAG_MIN * 0.5
+	if _ping_was_held and not held and Pings.current and _pawtner.is_alive:
+		Pings.current.add(ping_menu_choice, _ping_point(ping_menu_choice), _pawtner)
+	_ping_was_held = held
+
+
+## Arriba = Enemigo, derecha = Voy, izquierda = Cuidado; sin arrastrar = Voy.
+func _ping_choice(drag: Vector2) -> Pings.Kind:
+	if drag.length() < PING_DRAG_MIN:
+		return Pings.Kind.GOING
+	if drag.y < -absf(drag.x):
+		return Pings.Kind.ENEMY
+	return Pings.Kind.GOING if drag.x > 0.0 else Pings.Kind.CAREFUL
+
+
+## Dónde cae la marca: «Cuidado» donde estás; «Enemigo» sobre el rival visible más cercano
+## hacia donde miras (o, si no ves a nadie, hacia donde apuntas); «Voy» hacia donde apuntas.
+func _ping_point(kind: Pings.Kind) -> Vector3:
+	var pos := _pawtner.global_position
+	if kind == Pings.Kind.CAREFUL:
+		return pos
+	if kind == Pings.Kind.ENEMY and Perception.current:
+		var best: Pawtner = null
+		var best_d := 22.0
+		for e in Perception.current.visible_enemies(_pawtner.team):
+			var to := e.global_position - pos
+			var d := to.length()
+			if d < best_d and (d < 3.0 or to.normalized().dot(_pawtner.facing()) > 0.35):
+				best_d = d
+				best = e
+		if best:
+			return best.global_position
+	# Con ratón, donde estaba el cursor al presionar; en el móvil, 8 m hacia donde apunta.
+	if not (_touch and _touch.is_touch_mode()):
+		return _ping_press_world
+	var target := pos + _pawtner.aim_direction() * 8.0
+	return HuertoLunar.current.nearest_free_point(target) if HuertoLunar.current else target
 
 
 ## Habilidad que se está apuntando ("" = ninguna) y su punto objetivo, para el indicador.

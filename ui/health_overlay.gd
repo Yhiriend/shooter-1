@@ -46,7 +46,7 @@ func _process(_delta: float) -> void:
 func _prof_draw() -> void:
 	var perception := Perception.current
 	var cam := get_viewport().get_camera_3d()
-	if perception == null or cam == null:
+	if perception == null or cam == null or KillReplay.active:
 		return
 	for p in perception.pawtners:
 		if p.is_alive and p.is_revealed():

@@ -30,13 +30,13 @@ const HUG_NOISE_INTERVAL := 0.5
 const HUG_NOISE_RADIUS := 15.0
 
 ## Celdas de los tréboles (mitad de cada pasillo), en la cuadrícula de Huerto Lunar.
-const CLOVER_CELLS: Array[Vector2i] = [Vector2i(6, 17), Vector2i(33, 17)]
+const CLOVER_CELLS: Array[Vector2i] = [Vector2i(8, 24), Vector2i(47, 24)]
 
 ## Plan de ataque de los bots: puntos donde se reúnen antes de entrar a cada maceta.
 ## Por el pasillo de la maceta o por la rampa central (ver LAYOUT de Huerto Lunar).
 const STAGE_CELLS := {
-	"A": [Vector2i(6, 20), Vector2i(19, 20)],
-	"B": [Vector2i(33, 20), Vector2i(20, 20)],
+	"A": [Vector2i(8, 28), Vector2i(24, 25)],
+	"B": [Vector2i(47, 28), Vector2i(31, 25)],
 }
 ## Si atacas tú, a esta distancia de una maceta tu compañero entra contigo.
 const PLAYER_COMMIT_RADIUS := 9.0
@@ -44,6 +44,12 @@ const PLAYER_COMMIT_RADIUS := 9.0
 const STAGE_GATHER_RADIUS := 4.5
 ## Si a la ronda le queda menos que esto, los atacantes entran aunque no estén reunidos.
 const STAGE_DEADLINE := 50.0
+## Los atacantes bot esperan reunidos un rato variable antes de entrar (no entran apenas se
+## juntan): rondas menos apresuradas y menos previsibles.
+const STAGE_WAIT_MIN := 4.0
+const STAGE_WAIT_MAX := 12.0
+## Probabilidad de que el ataque bot amague una maceta y entre a la otra.
+const FAKE_CHANCE := 0.25
 
 ## Modo de prueba (ver GameMode): reaparición, compra corta y recarga de recursos.
 const PRACTICE_RESPAWN_TIME := 2.0
@@ -77,6 +83,11 @@ var last_reason := ""
 ## Punto de reunión de los atacantes y si ya dieron la orden de entrar.
 var attack_stage := Vector3.ZERO
 var attack_go := false
+## Tiempo de espera en el punto de reunión de esta ronda y si es un amague.
+var _stage_wait := 0.0
+## Maceta que cuida el defensor fijo esta ronda (el otro rota desde el medio).
+var _held_site := "A"
+var _fake_attack := false
 ## Estadísticas de la partida por Pawtner: kills, deaths, plants, uproots, rescues.
 var stats := {}
 
@@ -132,6 +143,14 @@ func _ready() -> void:
 	seed = MoonSeed.new()
 	seed.name = "MoonSeed"
 	_map.add_child(seed)
+	var pings := Pings.new()
+	pings.name = "Pings"
+	_map.add_child(pings)
+	round_started.connect(func(_n: int) -> void: pings.clear())
+	var replay := KillReplay.new()
+	replay.name = "KillReplay"
+	_map.add_child(replay)
+	replay.setup(self, _camera)
 
 	var hud := CanvasLayer.new()
 	hud.name = "HUD"
@@ -356,6 +375,8 @@ func _prof_start_round() -> void:
 	var stage_cell: Vector2i = cells[0] if randf() < 0.65 else cells[1]
 	attack_stage = _map.cell_to_world(stage_cell.x, stage_cell.y)
 	attack_go = false
+	_stage_wait = randf_range(STAGE_WAIT_MIN, STAGE_WAIT_MAX)
+	_fake_attack = randf() < FAKE_CHANCE
 	last_winner = -1
 	last_reason = ""
 
@@ -416,8 +437,12 @@ func _prof_start_round() -> void:
 func _bot_zones(p: Pawtner, index: int) -> PackedStringArray:
 	if is_attacker(p):
 		return PackedStringArray([target_site])
-	# Los defensores se reparten las macetas.
-	return PackedStringArray(["A" if index == 0 else "B"])
+	# Uno cuida una maceta (al azar cada ronda) y el otro rota desde la banda superior,
+	# entre las dos (R): llega a cualquiera en ~3,5 s y no deja a su compañero en un 2 contra 1.
+	if index == 0:
+		_held_site = ["A", "B"].pick_random()
+		return PackedStringArray([_held_site])
+	return PackedStringArray(["R"])
 
 
 func _set_phase(new_phase: Phase, duration: float) -> void:
@@ -547,19 +572,28 @@ func _finish_match() -> void:
 
 ## Los atacantes bot entran cuando el dúo está reunido en el punto de ataque,
 ## cuando uno de ellos ya está peleando o cuando se acaba el tiempo.
+## Tu Pawtner, si lo controlas tú; null si lo lleva un bot (prueba automática, simulador).
+## Así el plan de ataque es igual para los dos equipos cuando juegan solo bots.
+func _human() -> Pawtner:
+	if player and is_instance_valid(player) and player.get_node_or_null("PlayerController"):
+		return player
+	return null
+
+
 func _update_attack_plan() -> void:
 	if attack_go:
 		return
+	var human := _human()
 	# Si atacas tú, tu compañero bot sigue tu decisión: entra a la maceta a la que te acerques.
-	if is_attacker(player) and player.is_alive:
+	if human and is_attacker(human) and human.is_alive:
 		for site in ["A", "B"]:
-			if _flat_distance(player.global_position, site_point(site)) <= PLAYER_COMMIT_RADIUS:
+			if _flat_distance(human.global_position, site_point(site)) <= PLAYER_COMMIT_RADIUS:
 				_retarget_attack(site)
 				attack_go = true
 				return
 	var gathered := true
 	for p in team_members(attacker_team):
-		if not p.is_alive or p == player:
+		if not p.is_alive or p == human:
 			continue
 		if _flat_distance(p.global_position, attack_stage) > STAGE_GATHER_RADIUS:
 			gathered = false
@@ -568,10 +602,23 @@ func _update_attack_plan() -> void:
 			attack_go = true
 			return
 	# Con un humano atacando, el bot espera a que elijas maceta (o al límite de tiempo).
-	if is_attacker(player) and player.is_alive:
+	if human and is_attacker(human) and human.is_alive:
 		gathered = false
-	if gathered or time_left < STAGE_DEADLINE:
+	# En la práctica la ronda no tiene tiempo límite: no hay espera mínima.
+	var waited := is_inf(time_left) or ROUND_TIME - time_left >= _stage_wait
+	if (gathered and waited) or time_left < STAGE_DEADLINE:
 		attack_go = true
+		if _fake_attack and human == null:
+			# Amague: se juntaron mirando a una maceta y entran a la otra.
+			_retarget_attack("B" if target_site == "A" else "A")
+
+
+## Ping «Voy» sobre una maceta mientras el dúo ataca: entran ahí ya.
+func ping_attack(site: String) -> void:
+	if phase != Phase.ACTION or site == "":
+		return
+	_retarget_attack(site)
+	attack_go = true
 
 
 func _retarget_attack(site: String) -> void:

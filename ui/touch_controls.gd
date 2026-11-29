@@ -10,6 +10,8 @@ extends CanvasLayer
 @onready var interact_button: TouchButton = $InteractButton
 ## Recarga manual (también recarga sola al vaciar el cargador).
 @onready var reload_button: TouchButton = $ReloadButton
+## Ping del dúo: tocar = «Voy»; mantener y arrastrar = menú radial (Enemigo / Voy / Cuidado).
+@onready var ping_button: TouchButton = $PingButton
 ## Botones de habilidad por ranura: "C", "Q", "E", "X".
 @onready var ability_buttons := {
 	"C": $AbilityC as TouchButton,
@@ -23,6 +25,7 @@ func _ready() -> void:
 	visible = force_visible or DisplayServer.is_touchscreen_available()
 	interact_button.visible = false
 	reload_button.visible = false
+	ping_button.visible = false
 	# Los muestra el PlayerController cuando ya existe tu Pawtner.
 	for button: TouchButton in ability_buttons.values():
 		button.visible = false
